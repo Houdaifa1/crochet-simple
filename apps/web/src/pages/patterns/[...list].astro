@@ -108,14 +108,15 @@ const title = listTitle({
 });
 // the category's longer write-up, on its first full page only so the numbered pages do not repeat it
 const guide = category && !free && page === 1 ? category.data.guide : [];
-// the admin's text when it is long enough to describe the page in search results
+// the admin's text when it is long enough to describe the page in search results;
+// the free list describes itself, so the two never look the same there
 const own = category?.data.description;
 const seoDescription = free
   ? undefined
   : (category?.data.seoDescription ?? (category ? undefined : words.seoDescription));
 const firstDescription =
   seoDescription ??
-  (own && own.length >= 70
+  (own && own.length >= 70 && !free
     ? own
     : name
       ? `${free ? 'Free ' : ''}${name} crochet patterns from Crochet Simplified, with clear steps, good photos${free ? ' and a printable PDF' : ''}.`

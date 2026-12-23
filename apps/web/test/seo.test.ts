@@ -10,6 +10,7 @@ import {
   needsFreePage,
   pagedDescription,
   patternTitle,
+  pdfRedirects,
   shareTitle,
   titleCase,
   withBrand,
@@ -136,6 +137,22 @@ describe('free only pages', () => {
       '/patterns/free/* /patterns/ 301',
       '/patterns/category/hats/free/ /patterns/category/hats/ 301',
       '/patterns/category/hats/free/* /patterns/category/hats/ 301',
+    ]);
+  });
+});
+
+describe('old PDF addresses', () => {
+  it('sends the download address of a pattern without a PDF to its page', () => {
+    const pages = [
+      'patterns/',
+      'patterns/free/',
+      'patterns/baby-bat/',
+      'patterns/frog/',
+      'patterns/category/hats/',
+      'journal/first/',
+    ];
+    expect(pdfRedirects(pages, (slug) => slug === 'baby-bat')).toEqual([
+      '/downloads/frog.pdf /patterns/frog/ 302',
     ]);
   });
 });

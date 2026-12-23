@@ -87,6 +87,16 @@ export function freeRedirects(pathnames: string[]): string[] {
     .flatMap((p) => [`${p}free/ ${p} 301`, `${p}free/* ${p} 301`]);
 }
 
+// a pattern without a free PDF sends its old download address to its own page;
+// temporary, because the PDF can come back
+export function pdfRedirects(pathnames: string[], hasPdf: (slug: string) => boolean): string[] {
+  return pathnames
+    .map((p) => /^\/?patterns\/([a-z0-9-]+)\/?$/.exec(p)?.[1])
+    .filter((slug) => slug !== undefined && slug !== 'free' && !hasPdf(slug))
+    .sort()
+    .map((slug) => `/downloads/${slug}.pdf /patterns/${slug}/ 302`);
+}
+
 // true when the admin's export holds at least one item of this kind
 export const hasItems = (dir: string): boolean =>
   existsSync(dir) && readdirSync(dir).some((f) => f.endsWith('.json'));

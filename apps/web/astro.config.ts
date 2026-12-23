@@ -6,7 +6,7 @@ import { defineConfig } from 'astro/config';
 import type { AstroIntegration } from 'astro';
 import type { Plugin } from 'vite';
 import { encodeCommands, type PathCommand } from '@crochet-simple/artwork';
-import { freeRedirects, hasItems } from './src/lib/seo.ts';
+import { freeRedirects, hasItems, pdfRedirects } from './src/lib/seo.ts';
 import { enrichSitemap, pageExtras } from './src/lib/sitemap.ts';
 
 // canonical urls, share images and the sitemap switch on once the domain is set
@@ -41,10 +41,12 @@ function compactDrawings(): Plugin {
 
 function redirects(): AstroIntegration {
   return {
-    name: 'free-page-redirects',
+    name: 'old-address-redirects',
     hooks: {
       'astro:build:done': ({ dir, pages }) => {
-        const lines = freeRedirects(pages.map((p) => p.pathname));
+        const paths = pages.map((p) => p.pathname);
+        const hasPdf = (slug: string) => existsSync(new URL(`downloads/${slug}.pdf`, dir));
+        const lines = [...freeRedirects(paths), ...pdfRedirects(paths, hasPdf)];
         if (lines.length) writeFileSync(new URL('_redirects', dir), `${lines.join('\n')}\n`);
       },
     },

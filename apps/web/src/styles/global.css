@@ -254,6 +254,8 @@ h3 {
   gap: 4px 24px;
 }
 .footer-row span a {
+  display: inline-block;
+  padding: 11px 0;
   white-space: nowrap;
 }
 .site-footer nav {

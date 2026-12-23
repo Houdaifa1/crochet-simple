@@ -175,7 +175,9 @@ const ld = (o: object) => JSON.stringify(o).replace(/</g, '\\u003c');
       {s.pinterest && <ProfileCard profile={s.pinterest} compact />}
       <SocialLinks links={s.social} />
       <div class="footer-row">
-        <span>© {new Date().getFullYear()} Crochet Simplified</span>
+        <span>
+          © {new Date().getFullYear()} Crochet Simplified. Site by <a href="https://houdaifa.dev/">Houdaifa Drahm</a>
+        </span>
         <nav aria-label="Footer">
           <a href="/patterns/">Patterns</a>
           <a href="/journal/">Journal</a>

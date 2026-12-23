@@ -253,6 +253,9 @@ h3 {
   align-items: center;
   gap: 4px 24px;
 }
+.footer-row span a {
+  white-space: nowrap;
+}
 .site-footer nav {
   display: flex;
   flex-wrap: wrap;

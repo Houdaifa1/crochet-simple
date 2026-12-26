@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import path from 'node:path';
 
 export interface BuildOptions {
@@ -68,6 +68,37 @@ export async function buildSite(o: BuildOptions): Promise<void> {
     env,
     o.log,
   );
+}
+
+const git = (args: string[], cwd: string): Promise<number> =>
+  new Promise((resolve) => {
+    execFile('git', args, { cwd }, (e) => {
+      const code = (e as { code?: number | string } | null)?.code;
+      resolve(e ? (typeof code === 'number' ? code : 127) : 0);
+    });
+  });
+
+// true when the live site was made with code this Mac does not have. Publishing from here would then
+// put the older design back online. When nothing certain can be said, publishing goes on as usual
+export async function liveCodeIsNewer(
+  siteUrl: string,
+  root: string,
+  call: typeof fetch = fetch,
+): Promise<boolean> {
+  try {
+    const res = await call(new URL('/version.json', siteUrl), {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return false;
+    const { commit } = (await res.json()) as { commit?: unknown };
+    if (typeof commit !== 'string' || !/^[0-9a-f]{40}$/.test(commit)) return false;
+    // not a git folder, or no git on this Mac
+    if ((await git(['rev-parse', 'HEAD'], root)) !== 0) return false;
+    return (await git(['merge-base', '--is-ancestor', commit, 'HEAD'], root)) !== 0;
+  } catch {
+    return false;
+  }
 }
 
 export interface DeployOptions {

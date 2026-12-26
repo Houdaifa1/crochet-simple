@@ -12,7 +12,7 @@ import {
   WEB_ROOT,
 } from '../paths.ts';
 import { backup } from './backup.ts';
-import { buildSite, deploySite } from './build.ts';
+import { buildSite, deploySite, liveCodeIsNewer } from './build.ts';
 import { PublishError, exportContent } from './export.ts';
 import { pushContent } from './store.ts';
 
@@ -107,6 +107,14 @@ export function startPublish(payload: Payload): PublishState {
         typeof settings['siteUrl'] === 'string' && settings['siteUrl']
           ? settings['siteUrl']
           : undefined;
+      if (
+        process.env['CLOUDFLARE_API_TOKEN'] &&
+        siteUrl &&
+        (await liveCodeIsNewer(siteUrl, WEB_ROOT))
+      )
+        throw new PublishError(
+          'The live website was made with a newer version of the site than the one on this Mac, so publishing now would bring the old design back. Your content is safe. Open Terminal in the project folder, run "git pull" and "pnpm install", then publish again.',
+        );
       await buildSite({
         webRoot: WEB_ROOT,
         contentDir: CONTENT_DIR,

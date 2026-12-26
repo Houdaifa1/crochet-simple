@@ -37,6 +37,7 @@ coverage/
 
 # Local working notes
 docs/
+audit/
 
 # Next.js
 next-env.d.ts

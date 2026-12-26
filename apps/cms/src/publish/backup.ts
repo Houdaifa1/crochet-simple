@@ -7,6 +7,24 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const KEEP = 30;
 
+const SQLITE = '/usr/bin/sqlite3';
+
+// a safe copy of a database in use: made by macOS's own sqlite3, or by Node where that is missing
+export async function copyDatabase(from: string, to: string, program = SQLITE): Promise<void> {
+  if (existsSync(program)) {
+    // double quotes: inside single ones sqlite3 cannot read a folder name with an apostrophe
+    await run(program, [from, `.backup "${to.replace(/["\\]/g, '\\$&')}"`]);
+    return;
+  }
+  const { DatabaseSync, backup: copy } = await import('node:sqlite');
+  const db = new DatabaseSync(from, { readOnly: true });
+  try {
+    await copy(db, to);
+  } finally {
+    db.close();
+  }
+}
+
 export interface BackupResult {
   folder: string;
   files: number;
@@ -27,11 +45,7 @@ export async function backup(
     .sort()
     .at(-1);
   await mkdir(path.join(folder, 'media'), { recursive: true });
-  if (existsSync(dbFile))
-    await run('/usr/bin/sqlite3', [
-      dbFile,
-      `.backup '${path.join(folder, 'cms.db').replace(/'/g, "''")}'`,
-    ]);
+  if (existsSync(dbFile)) await copyDatabase(dbFile, path.join(folder, 'cms.db'));
   let files = 0;
   if (existsSync(mediaDir)) {
     for (const name of await readdir(mediaDir)) {

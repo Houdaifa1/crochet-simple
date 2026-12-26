@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sitemap from '@astrojs/sitemap';
@@ -6,7 +7,14 @@ import { defineConfig } from 'astro/config';
 import type { AstroIntegration } from 'astro';
 import type { Plugin } from 'vite';
 import { encodeCommands, type PathCommand } from '@crochet-simple/artwork';
-import { freeRedirects, hasItems, pdfRedirects } from './src/lib/seo.ts';
+import { MOVED } from './src/data/words.ts';
+import {
+  freeRedirects,
+  hasItems,
+  movedRedirects,
+  pdfHeaders,
+  pdfRedirects,
+} from './src/lib/seo.ts';
 import { enrichSitemap, pageExtras } from './src/lib/sitemap.ts';
 
 // canonical urls, share images and the sitemap switch on once the domain is set
@@ -39,6 +47,15 @@ function compactDrawings(): Plugin {
   };
 }
 
+function codeVersion(): string {
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA;
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: here, encoding: 'utf8' }).trim();
+  } catch {
+    return '';
+  }
+}
+
 function redirects(): AstroIntegration {
   return {
     name: 'old-address-redirects',
@@ -46,8 +63,18 @@ function redirects(): AstroIntegration {
       'astro:build:done': ({ dir, pages }) => {
         const paths = pages.map((p) => p.pathname);
         const hasPdf = (slug: string) => existsSync(new URL(`downloads/${slug}.pdf`, dir));
-        const lines = [...freeRedirects(paths), ...pdfRedirects(paths, hasPdf)];
+        const lines = [
+          ...movedRedirects(paths, MOVED),
+          ...freeRedirects(paths),
+          ...pdfRedirects(paths, hasPdf),
+        ];
         if (lines.length) writeFileSync(new URL('_redirects', dir), `${lines.join('\n')}\n`);
+        if (site) appendFileSync(new URL('_headers', dir), pdfHeaders(site));
+        // the code this build was made from, so the live site can say which version it shows
+        writeFileSync(
+          new URL('version.json', dir),
+          `${JSON.stringify({ commit: codeVersion() })}\n`,
+        );
       },
     },
   };

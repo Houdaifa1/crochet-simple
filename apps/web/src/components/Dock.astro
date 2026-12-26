@@ -57,12 +57,14 @@ const at = (name: Props['current']) => (name === current ? 'page' : undefined);
   addEventListener('pagehide', () => (going(null), (leaving = -Infinity)));
   addEventListener('pageshow', () => going(null));
 
-  // Patterns and Journal remember the page and the spot they were left at, like tabs in a phone app
+  // Patterns and Journal always open their own first page, at the spot it was left at
   const KEEP = ['patterns', 'journal'];
   const links = [...document.querySelectorAll<HTMLAnchorElement>('.dock a[data-tab]')];
   const here = links.find((a) => a.getAttribute('aria-current') === 'page')?.dataset['tab'];
   if (here && KEEP.includes(here))
     addEventListener('pagehide', () => {
+      // a pattern or a story opened from the list leaves the list's own spot as it was
+      if (where() !== `/${here}/`) return;
       try {
         sessionStorage.setItem(`tab:${here}`, JSON.stringify({ url: where(), y: scrollY }));
       } catch {}
@@ -92,9 +94,8 @@ const at = (name: Props['current']) => (name === current ? 'page' : undefined);
     try {
       saved = JSON.parse(sessionStorage.getItem(`tab:${tab}`) ?? 'null');
     } catch {}
-    if (!saved?.url?.startsWith('/')) continue;
+    if (!saved || saved.url !== a.pathname) continue;
     const back = saved;
-    a.href = back.url;
     a.addEventListener('click', (e) => {
       if (!plain(e)) return;
       try {
@@ -123,11 +124,19 @@ const at = (name: Props['current']) => (name === current ? 'page' : undefined);
   };
   const start = () => {
     document.querySelectorAll<HTMLAnchorElement>('.dock a, a[data-ahead="load"]').forEach(ahead);
+    // a card is worth loading ahead once it has stayed on screen; one that only flies past is not
+    const staying = new Map<Element, ReturnType<typeof setTimeout>>();
     const seen = new IntersectionObserver((entries) =>
-      entries.forEach((e) => {
-        if (!e.isIntersecting) return;
-        seen.unobserve(e.target);
-        ahead(e.target as HTMLAnchorElement);
+      entries.forEach(({ target, isIntersecting }) => {
+        clearTimeout(staying.get(target));
+        staying.delete(target);
+        if (!isIntersecting) return;
+        const load = () => {
+          seen.unobserve(target);
+          staying.delete(target);
+          ahead(target as HTMLAnchorElement);
+        };
+        staying.set(target, setTimeout(load, 300));
       }),
     );
     const watch = () =>

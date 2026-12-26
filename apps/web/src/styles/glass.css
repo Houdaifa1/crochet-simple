@@ -47,14 +47,6 @@ html:root.glass body {
 html:root.glass body::before {
   display: none;
 }
-/* the soft colours get their own still layer, so the homepage colour fade never repaints them */
-html:root.glass .tint::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: var(--orbs);
-  transform: translateZ(0);
-}
 html:root.glass h1,
 html:root.glass h2 {
   font-optical-sizing: auto;
@@ -152,16 +144,22 @@ html:root.glass .dock :is([aria-current='page'], .going):focus-visible {
   outline-color: var(--blue);
 }
 
-/* phones: the page fades into the paper just above the menu, so nothing peeks out around or under it */
+/* phones: the page fades into the paper just above the menu, so nothing peeks out around or under it.
+   Where the page changes colour on the way down, the fade changes with it */
+@property --edge-paper {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: #fcf8f5;
+}
 html:root.glass .edge {
   position: fixed;
   z-index: 9;
   inset: auto 0 0;
   height: calc(100px + max(env(safe-area-inset-bottom), env(safe-area-max-inset-bottom, 0px)));
   background: linear-gradient(
-    color-mix(in srgb, var(--paper) 0%, transparent),
-    color-mix(in srgb, var(--paper) 72%, transparent) 34%,
-    var(--paper) 58%
+    color-mix(in srgb, var(--edge-paper) 0%, transparent),
+    color-mix(in srgb, var(--edge-paper) 72%, transparent) 34%,
+    var(--edge-paper) 58%
   );
   pointer-events: none;
 }
@@ -201,6 +199,8 @@ html:root.glass
   outline-offset: 3px;
 }
 html:root.glass :is(.btn, .button) {
+  justify-content: center;
+  text-align: center;
   min-height: 52px;
   padding-inline: 24px;
   border: 1px solid color-mix(in srgb, var(--blue) 78%, var(--ink));
@@ -228,6 +228,7 @@ html:root.glass :is(.btn.ghost, .button.quiet) {
   border-color: var(--edge-strong);
   background: var(--sheet);
   color: var(--blue);
+  text-decoration: none;
   box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 5%, transparent);
 }
 html:root.glass :is(.btn.ghost, .button.quiet):hover {
@@ -240,23 +241,6 @@ html:root.glass .rise {
 }
 
 /* patterns list */
-html:root.glass .page-head {
-  padding-block: 30px 12px;
-}
-html:root.glass .page-head h1 {
-  font-size: clamp(40px, 10.5vw, 72px);
-  line-height: 1.04;
-  letter-spacing: -0.035em;
-}
-html:root.glass .page-head .loop {
-  opacity: 0.65;
-}
-html:root.glass .page-head .intro {
-  font-size: 17px;
-  line-height: 1.6;
-  max-width: 56ch;
-  margin-top: 16px;
-}
 html:root.glass .search {
   margin-top: 24px;
 }
@@ -311,7 +295,7 @@ html:root.glass a.card .media {
   border-radius: 9px;
 }
 /* photos are already in place when they come into view; nothing zooms or settles after a page opens */
-html:root.glass.js :is(a.card, .featured):not(.in) .media img {
+html:root.glass.js a.card:not(.in) .media img {
   transform: none;
 }
 html:root.glass a.card .badge {
@@ -458,45 +442,19 @@ html:root.glass .play svg {
 }
 
 /* journal, about and the rest share the same plain white panels */
-html:root.glass
-  :is(.contents, .question, .practice, .try-it, .keep-going, .contact, .legal, .featured, .post) {
+html:root.glass :is(.contents, .question, .try-it, .keep-going, .legal) {
   border: 1px solid var(--edge);
   border-radius: 16px;
   background: var(--sheet);
   color: var(--ink);
 }
-html:root.glass
-  :is(.contents, .question, .practice, .try-it, .keep-going, .contact)
-  :is(h2, h3, p, li, a, .eyebrow) {
+html:root.glass :is(.contents, .question, .try-it, .keep-going) :is(h2, h3, p, li, a, .eyebrow) {
   color: var(--ink);
 }
-html:root.glass
-  :is(.contents, .question, .practice, .try-it, .keep-going, .contact)
-  :focus-visible {
+html:root.glass :is(.contents, .question, .try-it, .keep-going) :focus-visible {
   outline-color: var(--blue);
 }
-html:root.glass :is(.featured, .contact, .practice) {
-  box-shadow: var(--lift);
-}
-html:root.glass .featured {
-  gap: 28px;
-  padding: 14px;
-}
-html:root.glass .featured .media {
-  border-radius: 10px;
-  background: #e6dccd;
-}
-html:root.glass .featured .text {
-  padding: 8px 10px 14px;
-}
-html:root.glass .post {
-  padding: 24px;
-}
-html:root.glass .post img {
-  border-radius: 10px;
-}
-html:root.glass .cover img,
-html:root.glass .work-photo img {
+html:root.glass .cover img {
   border-radius: 14px;
 }
 html:root.glass .legal {
@@ -573,61 +531,16 @@ html:root.glass .missing em {
   color: color-mix(in srgb, var(--blue) 85%, var(--ink));
 }
 
-/* homepage */
-html:root.glass .hero h1 .w {
-  opacity: 1;
-  transform: none;
-  animation: none;
+/* cards of guides: a small photo beside the words on phones, above them on wide screens */
+html:root.glass a.card.guide {
+  padding-bottom: 6px;
 }
-html:root.glass .chapter .meta > *,
-html:root.glass .chapter .float {
-  opacity: 1;
-}
-html:root.glass .story:not(.ready) .photo {
-  transform: none;
-}
-@media (max-width: 899px) {
-  html:root.glass .chapter {
-    display: flex;
-    flex-direction: column;
-    padding-top: 16svh;
-  }
-  html:root.glass .hero + .chapter {
-    padding-top: 14svh;
-  }
-  html:root.glass .chapter .stage {
-    order: 1;
-    margin-top: 32px;
-  }
-  html:root.glass .chapter .meta {
-    order: 2;
-  }
-  html:root.glass .chapter .art {
-    order: 3;
-    height: 40svh;
-    margin-top: 56px;
-  }
+html:root.glass a.card.guide .title {
+  margin-top: 4px;
 }
 @media (min-width: 900px) {
-  html:root.glass .chapter .art {
-    align-self: start;
-    height: 46svh;
-  }
-}
-@media (min-width: 900px) and (max-height: 549px) {
-  html:root.glass .chapter .art {
-    height: min(46svh, max(calc(42svh - 40px), calc(166svh - 660px)));
-  }
-}
-@media (max-width: 899px) and (max-height: 749px) {
-  html:root.glass .hero-photo {
-    width: min(100%, max(180px, calc(100svh - 380px)));
-    margin-inline: auto;
-  }
-}
-@media (min-width: 431px) and (max-width: 899px) and (max-height: 749px) {
-  html:root.glass .hero-photo {
-    width: min(100%, max(180px, calc(100svh - 440px)));
+  html:root.glass a.card.guide {
+    padding-bottom: 16px;
   }
 }
 
@@ -646,14 +559,8 @@ html:root.glass .story:not(.ready) .photo {
   html:root.glass .header-search {
     margin-left: auto;
   }
-  html:root.glass .page-head {
-    padding-block: 48px 20px;
-  }
   html:root.glass #patterns {
     scroll-margin-top: -10px;
-  }
-  html:root.glass .hero {
-    min-height: calc(100svh - 200px);
   }
 }
 @media (min-width: 1000px) {
@@ -694,17 +601,6 @@ html:root.glass .story:not(.ready) .photo {
     gap: 7px;
     font-size: 20px;
   }
-  html:root.glass .page-head {
-    padding-block: 20px 4px;
-  }
-  html:root.glass .page-head .intro {
-    font-size: 16px;
-    line-height: 1.55;
-    margin-top: 14px;
-  }
-  html:root.glass .page-head .search {
-    margin-top: 20px;
-  }
   html:root.glass .filters {
     margin-top: 12px;
     padding-block: 8px;
@@ -728,13 +624,6 @@ html:root.glass .story:not(.ready) .photo {
     margin-inline: 6px;
   }
   html:root.glass .legal {
-    padding: 20px;
-  }
-  html:root.glass .featured {
-    padding: 12px;
-    gap: 18px;
-  }
-  html:root.glass .post {
     padding: 20px;
   }
 }
@@ -768,9 +657,6 @@ html:root.glass .story:not(.ready) .photo {
   html:root.glass body {
     background: var(--paper);
   }
-  html:root.glass .tint::after {
-    display: none;
-  }
 }
 @media (prefers-contrast: more) {
   html:root.glass
@@ -779,12 +665,8 @@ html:root.glass .story:not(.ready) .photo {
       .header-search,
       .search input,
       a.card,
-      .featured,
-      .post,
       .side,
       .photo,
-      .contact,
-      .practice,
       .thumbs button,
       .pager a,
       .gallery .save,

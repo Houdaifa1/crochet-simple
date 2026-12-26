@@ -41,7 +41,7 @@ function geometry(page: Page) {
     };
     const keepOut: Rect[] = [];
     story
-      .querySelectorAll('h1, .cue > span:last-child, .meta > *, .ending > :not(.knot)')
+      .querySelectorAll('h1, .cue > span, .meta > :not(.act), .act .button, .ending > :not(.knot)')
       .forEach((el) => keepOut.push(rect(`text ${el.textContent?.trim().slice(0, 24)}`, el)));
     story.querySelectorAll('.chapter').forEach((ch) => {
       const id = (ch as HTMLElement).dataset.id;
@@ -50,6 +50,10 @@ function geometry(page: Page) {
         keepOut.push(rect(`${id} close-up ${k + 1}`, f)),
       );
     });
+    // the bands between and after the drawings: headings, cards, the search field and the categories
+    story
+      .querySelectorAll('.band h2, .band .s-head p, .band .button, .band a.card, .band .search')
+      .forEach((el) => keepOut.push(rect(`band ${el.textContent?.trim().slice(0, 24)}`, el)));
     story.classList.remove('measuring');
     const ds = [...story.querySelectorAll('.line path')].map((p) => p.getAttribute('d')!);
     const pieces = ds.map((d) =>
@@ -73,7 +77,7 @@ for (const [name, size] of Object.entries(SIZES)) {
   test.describe(`homepage on ${name}`, () => {
     test.use(size);
 
-    test('renders one yarn line with the seven products in order', async ({ page }) => {
+    test('renders one yarn line through the panda, the daisy and the hat', async ({ page }) => {
       const errors = await open(page);
       const g = await geometry(page);
       // one unbroken line: pieces meet end to start, one move each, never closed
@@ -86,7 +90,7 @@ for (const [name, size] of Object.entries(SIZES)) {
         await page
           .locator('.chapter')
           .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.id)),
-      ).toEqual(['bag', 'daisy', 'cozy', 'pouch', 'laptop', 'hat', 'panda']);
+      ).toEqual(['panda', 'daisy', 'hat']);
       expect(await page.locator('.line path').count()).toBeGreaterThan(10);
       expect(errors).toEqual([]);
     });
@@ -117,11 +121,10 @@ for (const [name, size] of Object.entries(SIZES)) {
         await page.evaluate((y) => window.scrollTo(0, y), (max * i) / 25);
         await settle(page);
         const gap = await page.evaluate(() => {
-          const tip = document.querySelector('.tip')!;
-          if (tip.getAttribute('visibility') === 'hidden') return null;
-          const [, tx, ty] = tip
-            .getAttribute('transform')!
-            .match(/translate\(([-\d.]+) ([-\d.]+)\)/)!
+          const tip = document.querySelector<HTMLElement>('.bead-tip')!;
+          if (tip.style.visibility === 'hidden') return null;
+          const [, tx, ty] = tip.style.transform
+            .match(/translate3d\(([-\d.]+)px, ([-\d.]+)px/)!
             .map(Number);
           const visible = [...document.querySelectorAll<SVGPathElement>('.line path')].filter(
             (p) => p.getAttribute('visibility') === 'visible',
@@ -150,9 +153,14 @@ for (const [name, size] of Object.entries(SIZES)) {
       for (let i = 0; i <= 12; i++) {
         await page.evaluate((y) => window.scrollTo(0, y), top + ((bottom - top) * i) / 12);
         await settle(page);
-        fills.add((await page.locator('.tip circle').last().getAttribute('fill')) ?? '');
+        fills.add(
+          await page
+            .locator('.bead-tip')
+            .evaluate((e) => getComputedStyle(e, '::before').backgroundImage),
+        );
       }
-      expect([...fills]).toEqual(['#ff2f83']);
+      expect(fills.size).toBe(1);
+      expect([...fills][0]).toMatch(/^radial-gradient\(circle(?: at [^,]+)?, rgb\(255, 47, 131\)/);
     });
 
     test('finishes the whole line at the knot above the ending', async ({ page }) => {
@@ -162,7 +170,7 @@ for (const [name, size] of Object.entries(SIZES)) {
       const state = await page.evaluate(() => {
         const paths = [...document.querySelectorAll<SVGPathElement>('.line path')];
         const knot = document.querySelector('.knot')!.getBoundingClientRect();
-        const tip = document.querySelector('.tip')!.getBoundingClientRect();
+        const tip = document.querySelector('.bead-tip')!.getBoundingClientRect();
         return {
           allFull: paths.every(
             (p) => p.getAttribute('visibility') === 'visible' && p.style.strokeDasharray === 'none',
@@ -194,15 +202,26 @@ test.describe('homepage behaviour', () => {
     page,
   }) => {
     await open(page);
-    const tint = page.locator('.tint');
-    const colour = () => tint.evaluate((el) => getComputedStyle(el).backgroundColor);
+    // two layers take turns; the one on show is the top one while it is opaque
+    const colour = () =>
+      page.evaluate(() => {
+        const [under, over] = [...document.querySelectorAll('.tint:not(.orbs)')].map((el) =>
+          getComputedStyle(el),
+        );
+        const { opacity } = over!;
+        return opacity === '1'
+          ? over!.backgroundColor
+          : opacity === '0'
+            ? under!.backgroundColor
+            : 'fading';
+      });
     await expect.poll(colour).toBe('rgb(252, 248, 245)');
     await page
-      .locator('.chapter[data-id="cozy"] .meta')
+      .locator('.chapter[data-id="daisy"] .meta')
       .evaluate((el) =>
         window.scrollTo(0, el.getBoundingClientRect().top + scrollY - innerHeight / 2),
       );
-    await expect.poll(colour, { timeout: 4000 }).toBe('rgb(228, 233, 217)');
+    await expect.poll(colour, { timeout: 4000 }).toBe('rgb(244, 236, 211)');
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect.poll(colour, { timeout: 4000 }).toBe('rgb(252, 248, 245)');
   });

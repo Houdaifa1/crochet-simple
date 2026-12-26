@@ -1,4 +1,4 @@
-import { PRODUCT_ORDER, getDrawing, type DrawingId } from './catalog.ts';
+import type { Drawing, DrawingId } from './catalog.ts';
 import { PathBuilder, RouteInvariantError, type PathCommand } from './commands.ts';
 import { curveTo, drawConnector, type ConnectorStyle, type XBounds } from './connectors.ts';
 import { boxBottom, boxCenter, boxRight, type Box, type Point } from './geometry.ts';
@@ -13,6 +13,8 @@ export interface ChapterLayout {
   readonly details?: readonly Box[];
   // name, description and tags under the photo; the yarn passes outside it
   readonly text?: Box;
+  // what follows this chapter on the page (the pattern cards); the yarn runs down beside it
+  readonly after?: Box;
 }
 
 export interface StoryLayout {
@@ -21,17 +23,21 @@ export interface StoryLayout {
   readonly width: number;
   readonly yarnStart: Point;
   readonly yarnDirection: Point;
+  // the drawings the line makes, in order; every chapter has its own
+  readonly drawings: readonly Drawing[];
   readonly chapters: readonly ChapterLayout[];
   readonly end: Point;
   readonly photoGap: number;
   readonly cornerRadius: number;
   readonly decorationSize: number;
   readonly edgeMargin: number;
+  // how far beside the cards the yarn runs
+  readonly laneGap?: number;
   // text just below where the yarn starts (the scroll cue); the yarn drops past it first
   readonly startClear?: Box;
 }
 
-export type SegmentKind = 'connector' | 'drawing' | 'wrap' | 'tail';
+export type SegmentKind = 'connector' | 'drawing' | 'wrap' | 'lane' | 'tail';
 
 export interface RouteSegment {
   readonly kind: SegmentKind;
@@ -49,6 +55,8 @@ export interface Route {
 
 const DOWN: Point = { x: 0, y: 1 };
 const KAPPA = 0.5522847498;
+// height the yarn takes to swing over to its lane beside the cards
+const LANE_TURN = 64;
 
 function photoCurve(
   ink: PathBuilder,
@@ -81,10 +89,9 @@ function approachPhoto(ink: PathBuilder, to: Point, direction: Point, bounds: XB
 
 function validateLayout(layout: StoryLayout): void {
   const ids = layout.chapters.map((c) => c.id);
-  if (ids.length !== PRODUCT_ORDER.length || ids.some((id, i) => id !== PRODUCT_ORDER[i])) {
-    throw new RouteInvariantError(
-      `Products must be ${PRODUCT_ORDER.join(', ')}; got ${ids.join(', ')}`,
-    );
+  const order = layout.drawings.map((d) => d.id);
+  if (!order.length || ids.length !== order.length || ids.some((id, i) => id !== order[i])) {
+    throw new RouteInvariantError(`Products must be ${order.join(', ')}; got ${ids.join(', ')}`);
   }
   for (const c of layout.chapters) {
     const artCenter = boxCenter(c.art);
@@ -194,8 +201,26 @@ export function buildRoute(layout: StoryLayout): Route {
     direction = DOWN;
   };
 
+  // down beside the cards, on the side where the next photo or drawing waits
+  const lane = (chapter: ChapterLayout, k: number): void => {
+    const { after } = chapter;
+    if (!after) return;
+    const gap = layout.laneGap ?? layout.photoGap;
+    const next = layout.chapters[k + 1];
+    const left = layout.photoFirst ? next?.wrapSide === 'left' : ink.current.x < layout.width / 2;
+    const x = left
+      ? Math.max(bounds.minX, after.x - gap)
+      : Math.min(bounds.maxX, boxRight(after) + gap);
+    mark('lane', chapter.id, () => {
+      const y = Math.max(after.y, ink.current.y + LANE_TURN);
+      curveTo(ink, { x, y }, direction, DOWN, bounds);
+      if (boxBottom(after) > y) ink.lineTo({ x, y: boxBottom(after) });
+      direction = DOWN;
+    });
+  };
+
   layout.chapters.forEach((chapter, k) => {
-    const placed = placeDrawing(getDrawing(chapter.id), chapter.art);
+    const placed = placeDrawing(layout.drawings[k]!, chapter.art);
     placements.push(placed);
     if (layout.photoFirst) {
       mark('connector', chapter.id, () => {
@@ -226,6 +251,7 @@ export function buildRoute(layout: StoryLayout): Route {
       });
       mark('drawing', chapter.id, () => ink.append(placed.body));
       direction = placed.exitDirection;
+      lane(chapter, k);
     } else {
       mark('connector', chapter.id, () => {
         // the drop past the scroll cue belongs to the first product's approach
@@ -244,6 +270,7 @@ export function buildRoute(layout: StoryLayout): Route {
         direction = wrapPhoto(ink, placed.exitDirection, layout, chapter, bounds);
         direction = passText(ink, direction, layout, chapter, bounds);
       });
+      lane(chapter, k);
     }
   });
   mark('tail', null, () => curveTo(ink, layout.end, direction, DOWN, bounds));

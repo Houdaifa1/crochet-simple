@@ -1,0 +1,77 @@
+---
+import { Picture } from 'astro:assets';
+import type { GuideCard } from '../data/home';
+import { readingMinutes, type Article } from '../lib/content';
+import { sharpCapped } from '../lib/sizes';
+
+interface Props {
+  guide: GuideCard;
+  article: Article;
+}
+const { guide, article } = Astro.props;
+const minutes = readingMinutes(article.data.body, article.data.summary);
+---
+
+<a class="card guide" href={`/journal/${article.id}/`} data-ahead>
+  <div class="media">
+    <Picture
+      src={article.data.cover}
+      alt=""
+      formats={['avif']}
+      fallbackFormat="webp"
+      widths={[192, 320, 480, 720, 960]}
+      sizes={sharpCapped('(min-width: 900px) 390px, 112px')}
+      loading="lazy"
+      decoding="async"
+    />
+  </div>
+  <p class="meta time">{minutes} minute read</p>
+  <h3 class="title">{guide.title}</h3>
+  <p class="meta">{guide.text}</p>
+</a>
+
+<style>
+  .guide {
+    display: grid;
+    grid-template-columns: 112px 1fr;
+    grid-template-rows: auto auto 1fr;
+    column-gap: 6px;
+    text-decoration: none;
+  }
+  .media {
+    grid-row: 1 / 4;
+    align-self: start;
+    overflow: hidden;
+    aspect-ratio: 1;
+    background: #e6dccd;
+  }
+  .media :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 25%;
+  }
+  .title {
+    letter-spacing: -0.015em;
+  }
+  .meta {
+    margin: 0;
+    color: var(--muted);
+  }
+  .time {
+    margin-top: 6px;
+    font-weight: 600;
+    color: var(--blue);
+  }
+  @media (min-width: 900px) {
+    .guide {
+      display: block;
+    }
+    .media {
+      aspect-ratio: 3 / 2;
+    }
+    .time {
+      margin-top: 14px;
+    }
+  }
+</style>

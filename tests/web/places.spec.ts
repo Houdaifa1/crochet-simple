@@ -63,85 +63,91 @@ test('a category tap brings in its own write-up and removes the one before', asy
   await expect(page.locator('.guide')).toHaveCount(0);
 });
 
-test('the next page of patterns opens at the list', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 812 });
-  await visit(page, '/patterns/');
+test('the next page of patterns opens at the list without scripts', async ({ browser }) => {
+  const context = await browser.newContext({
+    javaScriptEnabled: false,
+    viewport: { width: 375, height: 812 },
+  });
+  const page = await context.newPage();
+  await page.goto('/patterns/');
   await page.locator('.pager a[aria-label="Page 2"]').click();
-  await expect(page).toHaveURL(/\/patterns\/page\/2\/$/);
+  await expect(page).toHaveURL(/\/patterns\/page\/2\/#patterns$/);
   expect(
     await page.evaluate(() => document.querySelector('.filters')!.getBoundingClientRect().top),
   ).toBeCloseTo(0, 0);
+  await context.close();
 });
 
-test('categories are fetched ahead in every browser, other pages only where the browser reuses them', async ({
+test('one small file answers every category, and other pages load ahead only where the browser reuses them', async ({
   page,
   browserName,
 }) => {
   const pages: string[] = [];
   page.on('request', (r) => {
-    if (/^\/(patterns|journal|about)\/[a-z0-9/-]*$/.test(new URL(r.url()).pathname))
-      pages.push(new URL(r.url()).pathname);
+    const { pathname } = new URL(r.url());
+    if (/^\/(patterns|journal|about)\/[a-z0-9/-]*(\.json)?$/.test(pathname)) pages.push(pathname);
   });
   await page.setViewportSize({ width: 375, height: 812 });
   await visit(page, '/patterns/');
-  const categories = await page
-    .locator('.chips a, .bar a.toggle')
-    .evaluateAll((all) =>
-      all
-        .map((a) => new URL((a as HTMLAnchorElement).href).pathname)
-        .filter((u) => u !== '/patterns/'),
+  // every pattern in one file, fetched once the page is up, so no category page is fetched for it
+  await expect.poll(() => pages).toContain('/patterns/all.json');
+  expect(pages.filter((p) => p.startsWith('/patterns/category/'))).toEqual([]);
+  const ahead = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll<HTMLLinkElement>('link[rel=prefetch]')].map(
+        (l) => new URL(l.href).pathname,
+      ),
     );
-  // a category or the free switch shows the patterns in place, so each is fetched once the page is up
-  for (const url of categories) await expect.poll(() => pages).toContain(url);
-  const ahead = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLLinkElement>('link[rel=prefetch]')].map(
-      (l) => new URL(l.href).pathname,
-    ),
-  );
-  for (const url of categories) expect(ahead).not.toContain(url);
   const reusable = await page.evaluate(() =>
     document.createElement('link').relList.supports('prefetch'),
   );
   if (!reusable) {
     // Safari opens a page from its own loads only, so no other page is fetched ahead to be thrown away
     expect(browserName).toBe('webkit');
-    expect(ahead).toEqual([]);
-    expect(pages.filter((p) => p !== '/patterns/' && !categories.includes(p))).toEqual([]);
+    await page.waitForTimeout(600);
+    expect(await ahead()).toEqual([]);
+    expect(pages.filter((p) => p !== '/patterns/' && p !== '/patterns/all.json')).toEqual([]);
     return;
   }
-  for (const url of ['/journal/', '/about/']) expect(ahead).toContain(url);
-  const first = new URL(
-    await page
+  for (const url of ['/journal/', '/about/']) await expect.poll(ahead).toContain(url);
+  const card = (which: 'first' | 'last') =>
+    page
       .locator('.grid a.card')
-      .first()
-      .evaluate((a) => (a as HTMLAnchorElement).href),
-  ).pathname;
-  const last = new URL(
-    await page
-      .locator('.grid a.card')
-      .last()
-      .evaluate((a) => (a as HTMLAnchorElement).href),
-  ).pathname;
-  expect(ahead).toContain(first);
-  expect(ahead).not.toContain(last);
+      [which]()
+      .evaluate((a) => new URL((a as HTMLAnchorElement).href).pathname);
+  await expect.poll(ahead).toContain(await card('first'));
+  const last = await card('last');
+  expect(await ahead()).not.toContain(last);
   await page.locator('.grid a.card').last().scrollIntoViewIfNeeded();
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        [...document.querySelectorAll<HTMLLinkElement>('link[rel=prefetch]')].map(
-          (l) => new URL(l.href).pathname,
-        ),
-      ),
-    )
-    .toContain(last);
+  await expect.poll(ahead).toContain(last);
+});
+
+test('a card that only flies past is not loaded ahead', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await visit(page, '/patterns/');
+  const reusable = await page.evaluate(() =>
+    document.createElement('link').relList.supports('prefetch'),
+  );
+  test.skip(!reusable, 'Safari loads pages only when they are opened');
+  const last = await page.locator('.grid a.card').last().getAttribute('href');
+  // down to the end and straight back up, as in a fast flick
+  await page.evaluate(async () => {
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    window.scrollTo(0, document.querySelector('.grid')!.getBoundingClientRect().bottom - 700);
+    await frame();
+    await frame();
+    window.scrollTo(0, 0);
+  });
+  await page.waitForTimeout(700);
+  await expect(page.locator(`link[rel=prefetch][href="${last}"]`)).toHaveCount(0);
 });
 
 test.describe('categories change in place', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  // the category pages are fetched once the page is up; a tap is measured once they are here
+  // the file with all patterns is fetched once the page is up; a tap is measured once it is here
   const ready = async (page: Page, path = '/patterns/') => {
-    const fetched = page.waitForResponse((r) => r.url().endsWith('/patterns/category/hats/'));
+    const fetched = page.waitForResponse((r) => r.url().endsWith('/patterns/all.json'));
     await visit(page, path);
     await fetched;
   };
@@ -196,7 +202,7 @@ test.describe('categories change in place', () => {
     // Back and Forward step through the categories, still without loading a page
     await page.goBack();
     await expect(page).toHaveURL(/\/patterns\/$/);
-    await expect(page.locator('h1')).toHaveText('Patterns');
+    await expect(page.locator('h1')).toHaveText('Crochet patterns');
     await expect(page.locator('.grid a.card')).toHaveCount(6);
     await expect(page.locator('.chip[aria-current="page"]')).toHaveAttribute(
       'data-category',
@@ -220,11 +226,11 @@ test.describe('categories change in place', () => {
   });
 
   test('the last tap wins when a category is slow to arrive', async ({ page }) => {
-    // a phone saving data fetches a category only once it is touched
+    // a phone saving data fetches the patterns only once a category is touched
     await page.addInitScript(() =>
       Object.defineProperty(navigator, 'connection', { value: { saveData: true } }),
     );
-    await page.route('**/patterns/category/tech-cases/', async (route) => {
+    await page.route('**/patterns/all.json', async (route) => {
       await new Promise((r) => setTimeout(r, 1200));
       await route.continue().catch(() => undefined);
     });
@@ -250,33 +256,40 @@ test.describe('categories change in place', () => {
     await expect(page.locator('.grid')).not.toHaveAttribute('aria-busy', 'true');
   });
 
-  test('the free switch and the search keep working after a category changes in place', async ({
+  test('the filters and the search keep working after a category changes in place', async ({
     page,
   }) => {
     await ready(page);
     await page.locator('.chips a[data-category="bags"]').click();
     await expect(page.locator('h1')).toHaveText('Bags');
+    // every bag is free, so there is nothing to filter
+    await expect(page.locator('.flags button:visible')).toHaveCount(0);
     await page.locator('.chips a[data-category="all"]').click();
-    await expect(page.locator('h1')).toHaveText('Patterns');
-    await page.locator('a.toggle').click();
-    await expect(page).toHaveURL(/\/patterns\/free\/$/);
-    await expect(page.locator('a.toggle')).toHaveClass(/on/);
+    await expect(page.locator('h1')).toHaveText('Crochet patterns');
+    await page.getByRole('button', { name: 'Free PDF' }).click();
     await expect(page.locator('.grid .card')).toHaveCount(4);
-    expect(await page.locator('.grid .card .badge').allTextContents()).toEqual(
-      Array(4).fill('Free PDF'),
-    );
-    // the category cards now lead to the free pages where they have one
-    await expect(page.locator('.chips a[data-category="all"]')).toHaveAttribute(
-      'href',
-      '/patterns/free/',
-    );
     const input = page.locator('#q');
     await input.click();
     await input.pressSequentially('ba');
     await expect(page.locator('.count')).toHaveText('1 pattern for “ba”');
-    await expect(page.locator('.grid a.card:visible')).toHaveCount(1);
+    await expect(page.locator('.grid a.card')).toHaveCount(1);
     await input.fill('');
-    await expect(page.locator('.grid a.card:visible')).toHaveCount(4);
+    await expect(page.locator('.grid a.card')).toHaveCount(4);
+    // a filter that would leave the next category empty is let go
+    await page.locator('.chips a[data-category="tech-cases"]').click();
+    await expect(page.locator('.grid a.card')).toHaveCount(2);
+    await expect(page).toHaveURL(/\/category\/tech-cases\/$/);
+  });
+
+  test('a search looks at every pattern, whatever category is open', async ({ page }) => {
+    await ready(page, '/patterns/category/bags/');
+    await page.locator('#q').fill('panda');
+    await expect(page.locator('.grid a.card')).toHaveAttribute('href', '/patterns/crochet-panda/');
+    await page.locator('#q').fill('');
+    await expect(page.locator('.grid a.card')).toHaveAttribute(
+      'href',
+      '/patterns/blue-market-bag/',
+    );
   });
 });
 
@@ -345,24 +358,27 @@ test.describe('opening a pattern or a story', () => {
 test.describe('the menu remembers where each section was left', () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
-  test('Patterns comes back to the same pattern at the same spot', async ({ page }) => {
+  test('Patterns always opens the list, at the spot it was left at', async ({ page }) => {
     await visit(page, '/patterns/');
-    await expect(tab(page, 'patterns')).toHaveAttribute('href', '/patterns/');
     await scrollTo(page, 500);
-    await page.locator('.grid a.card[href="/patterns/olive-cup-cozy/"]').click();
-    await expect(page).toHaveURL(/\/patterns\/[a-z-]+\/$/);
-    const pattern = new URL(page.url()).pathname;
+    // a tap where the finger already is, so the page is not moved first
+    await page
+      .locator('.grid a.card[href="/patterns/olive-cup-cozy/"]')
+      .evaluate((a) => (a as HTMLAnchorElement).click());
+    await expect(page).toHaveURL(/\/patterns\/olive-cup-cozy\/$/);
     await scrollTo(page, 900);
     await tab(page, 'journal').click();
     await expect(page).toHaveURL(/\/journal\/$/);
-    await expect(tab(page, 'patterns')).toHaveAttribute('href', pattern);
-    await tab(page, 'patterns').click();
-    await expect(page).toHaveURL(new RegExp(`${pattern}$`));
-    expect(await page.evaluate(() => Math.round(scrollY))).toBe(900);
-    // tapping the open section again starts it over
+    // the name says Patterns, so it never opens a single pattern
+    await expect(tab(page, 'patterns')).toHaveAttribute('href', '/patterns/');
     await tab(page, 'patterns').click();
     await expect(page).toHaveURL(/\/patterns\/$/);
-    expect(await page.evaluate(() => scrollY)).toBe(0);
+    expect(await page.evaluate(() => Math.round(scrollY))).toBe(500);
+    // from a pattern, one tap goes back to the list
+    await page.locator('.grid a.card').first().click();
+    await expect(page).toHaveURL(/\/patterns\/[a-z-]+\/$/);
+    await tab(page, 'patterns').click();
+    await expect(page).toHaveURL(/\/patterns\/$/);
   });
 
   test('Patterns comes back to the same spot in the list, and a second tap scrolls to the top in place', async ({
@@ -381,38 +397,26 @@ test.describe('the menu remembers where each section was left', () => {
     expect(await page.evaluate(() => (window as unknown as { stay?: boolean }).stay)).toBe(true);
   });
 
-  test('a chosen category is remembered too', async ({ page }) => {
+  test('a category does not take over the menu', async ({ page }) => {
     await visit(page, '/patterns/');
-    // slide the row like a finger would, let it settle, then tap the card that is showing
-    const card = page.locator('.chips a[data-category="bags"]');
-    await card.evaluate((a) => a.scrollIntoView({ block: 'nearest', inline: 'center' }));
-    await expect
-      .poll(async () => {
-        const a = await page.locator('.chips').evaluate((r) => r.scrollLeft);
-        await page.waitForTimeout(120);
-        return a === (await page.locator('.chips').evaluate((r) => r.scrollLeft));
-      })
-      .toBe(true);
-    await card.click();
+    await page.locator('.chips a[data-category="bags"]').click();
     await expect(page).toHaveURL(/\/patterns\/category\/bags\/$/);
-    const y = await page.evaluate(() => scrollY);
     await tab(page, 'about').click();
     await expect(page).toHaveURL(/\/about\/$/);
     await tab(page, 'patterns').click();
-    await expect(page).toHaveURL(/\/patterns\/category\/bags\/$/);
-    // this spot comes from the page layout, so other fonts can leave it between two pixels
-    expect(Math.abs((await page.evaluate(() => scrollY)) - y)).toBeLessThanOrEqual(1);
+    await expect(page).toHaveURL(/\/patterns\/$/);
+    await expect(page.locator('h1')).toHaveText('Crochet patterns');
   });
 
-  test('Journal comes back to the same story at the same spot', async ({ page }) => {
+  test('Journal always opens the journal, never the last story', async ({ page }) => {
     await visit(page, '/journal/how-to-read-a-crochet-pattern/');
     await scrollTo(page, 600);
     await tab(page, 'patterns').click();
     await expect(page).toHaveURL(/\/patterns\/$/);
     expect(await page.evaluate(() => scrollY)).toBe(0);
     await tab(page, 'journal').click();
-    await expect(page).toHaveURL(/\/journal\/how-to-read-a-crochet-pattern\/$/);
-    expect(await page.evaluate(() => Math.round(scrollY))).toBe(600);
+    await expect(page).toHaveURL(/\/journal\/$/);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
   });
 
   test('Home always starts at the beginning of the story', async ({ page }) => {
@@ -731,22 +735,16 @@ test.describe('the menu', () => {
 test.describe('a category tap on a phone, at the very top of the list', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('the row stays put even when the description above it is shorter or longer', async ({
-    page,
-  }) => {
-    await visit(page, '/patterns/');
+  test('the row stays put even when the words above it are shorter or longer', async ({ page }) => {
+    // the free patterns have a heading of two lines, the categories one of a single line
+    await visit(page, '/patterns/free/');
     const top = () => page.locator('.chips').evaluate((r) => r.getBoundingClientRect().top);
-    const lines = () =>
-      page
-        .locator('.page-head .intro')
-        .evaluate((p) =>
-          Math.round(p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight)),
-        );
+    const heading = () => page.locator('h1').evaluate((h) => h.getBoundingClientRect().height);
     const start = await top();
-    const long = await lines();
+    const tall = await heading();
     for (const [id, path] of [
-      ['bags', /\/category\/bags\/$/],
-      ['all', /\/patterns\/$/],
+      ['bags', /\/category\/bags\/(\?show=free)?$/],
+      ['all', /\/patterns\/(\?show=free)?$/],
       ['tech-cases', /\/category\/tech-cases\/$/],
     ] as const) {
       await page.locator(`.chip[data-category="${id}"]`).click();
@@ -755,13 +753,13 @@ test.describe('a category tap on a phone, at the very top of the list', () => {
         'aria-current',
         'page',
       );
+      expect(await heading()).toBeLessThan(tall);
       expect(Math.abs((await top()) - start)).toBeLessThanOrEqual(1);
     }
-    // the descriptions really are of different lengths here, and the page did not scroll away
-    await page.locator('.chip[data-category="bags"]').click();
-    await expect(page).toHaveURL(/\/category\/bags\/$/);
-    expect(await page.locator('.page-head .intro').textContent()).toContain('bags');
-    expect(long).toBeGreaterThan(1);
+    // and back to the longer one, without the page scrolling away
+    for (let i = 0; i < 3; i++) await page.goBack();
+    await expect(page).toHaveURL(/\/patterns\/free\/$/);
+    await expect.poll(heading).toBe(tall);
     expect(Math.abs((await top()) - start)).toBeLessThanOrEqual(1);
     expect(await page.evaluate(() => scrollY)).toBe(0);
   });

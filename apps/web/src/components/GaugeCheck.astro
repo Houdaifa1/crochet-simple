@@ -1,0 +1,115 @@
+---
+import type { ImageMetadata } from 'astro';
+import { Picture } from 'astro:assets';
+import { sharpCapped } from '../lib/sizes';
+
+interface Props {
+  photo: ImageMetadata;
+}
+const { photo } = Astro.props;
+---
+
+<div class="tool right">
+  <Picture
+    src={photo}
+    alt=""
+    formats={['avif']}
+    fallbackFormat="webp"
+    widths={[400, 560, 720, 900]}
+    sizes={sharpCapped('(min-width: 1320px) 556px, (min-width: 900px) 42vw, calc(100vw - 48px)')}
+    loading="lazy"
+    decoding="async"
+  />
+  <div class="in">
+    <form class="gauge" novalidate>
+      <label>
+        Stitches in the pattern
+        <input name="pattern" type="number" inputmode="decimal" value="16" min="1" />
+      </label>
+      <label>
+        Stitches in yours
+        <input name="mine" type="number" inputmode="decimal" value="15" min="1" />
+      </label>
+      <label>
+        Finished size in the pattern, inches
+        <input name="size" type="number" inputmode="decimal" value="40" min="1" />
+      </label>
+      <div class="fit" role="status">
+        <p class="fit-out"></p>
+        <p class="fit-tip"></p>
+      </div>
+    </form>
+    <p class="by-hand">
+      Without a calculator: divide the pattern's stitches by yours, then multiply by the finished
+      size.
+    </p>
+  </div>
+</div>
+
+<script>
+  import { gauge } from '../lib/gauge';
+
+  for (const form of document.querySelectorAll<HTMLFormElement>('.gauge')) {
+    const value = (name: string) =>
+      parseFloat((form.elements.namedItem(name) as HTMLInputElement).value.replace(',', '.'));
+    const out = form.querySelector('.fit-out')!;
+    const tip = form.querySelector('.fit-tip')!;
+    const write = () => {
+      const r = gauge(value('pattern'), value('mine'), value('size'));
+      out.textContent = r.result;
+      tip.textContent = r.advice;
+    };
+    form.addEventListener('input', write);
+    form.addEventListener('submit', (e) => e.preventDefault());
+    write();
+  }
+</script>
+
+<style>
+  .gauge {
+    display: grid;
+    gap: 14px;
+    margin: 0;
+  }
+  label {
+    display: grid;
+    gap: 6px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  input {
+    width: 100%;
+    height: 52px;
+    padding: 0 16px;
+    border: 1px solid var(--edge-strong);
+    border-radius: 12px;
+    background: #fff;
+    font: 18px var(--sans);
+    color: var(--ink);
+  }
+  input:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+  }
+  .fit {
+    padding: 16px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--blue) 6%, var(--sheet));
+  }
+  .fit-out {
+    margin: 0;
+    font: 400 28px/1.12 var(--serif);
+    letter-spacing: -0.02em;
+  }
+  .fit-tip {
+    margin: 6px 0 0;
+    color: var(--muted);
+  }
+  .by-hand {
+    margin: 0;
+  }
+  :global(html.js) .by-hand,
+  :global(html:not(.js)) .gauge {
+    display: none;
+  }
+</style>

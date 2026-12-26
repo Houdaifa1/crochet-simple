@@ -552,7 +552,8 @@ test('About, Privacy and Terms are written from the admin, and empty text brings
   expect((await set('settings', { contactEmail: 'hello@example.com' })).ok()).toBe(true);
   await publish();
   const about = built('about/index.html');
-  expect(about).toContain('Patterns made to be finished.');
+  // the last words of the heading are in blue italics
+  expect(about.replace(/<[^>]+>/g, '')).toContain('Patterns made to be finished.');
   expect(about).toContain('I started with one granny square.');
   expect(about).toContain('hello@example.com');
   const privacy = built('privacy/index.html');

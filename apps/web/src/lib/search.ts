@@ -46,21 +46,6 @@ export const loadSearch = (): Promise<Pagefind> =>
 
 export const searchReady = (): boolean => ready;
 
-// start downloading the index once the page has settled, so the first letter is answered at once
-export function warmSearch(): void {
-  const net = (
-    navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }
-  ).connection;
-  if (net?.saveData || /^(slow-)?2g$/.test(net?.effectiveType ?? '')) return;
-  const go = () => void loadSearch().catch(() => undefined);
-  const idle = () =>
-    'requestIdleCallback' in window
-      ? requestIdleCallback(go, { timeout: 4000 })
-      : setTimeout(go, 1500);
-  if (document.readyState === 'complete') idle();
-  else addEventListener('load', idle, { once: true });
-}
-
 export const SEARCH_FAILED = 'Search could not load. Check your connection and type again.';
 
 // results as you type; null when a newer search has already started

@@ -337,6 +337,116 @@ html.js .rise:not(.in) {
   white-space: nowrap;
 }
 
+/* the bands pages are built from: a wide block, its big words and a grid of cards */
+.section {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 60px var(--gutter) 0;
+}
+.section.first {
+  padding-top: 14px;
+}
+.kick {
+  display: block;
+  margin-bottom: 12px;
+  font: 600 15px/1.3 var(--sans);
+  letter-spacing: 0;
+  color: var(--blue);
+}
+.big {
+  margin: 0;
+  font-size: clamp(42px, 11.6vw, 88px);
+  line-height: 1;
+  letter-spacing: -0.035em;
+  font-variation-settings: 'opsz' 144;
+  text-wrap: balance;
+}
+.big em {
+  font-style: italic;
+  color: var(--blue);
+}
+.lead {
+  margin: 12px 0 0;
+  max-width: 42ch;
+  line-height: 1.5;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 899px) {
+  /* the link beside a heading waits under the cards */
+  .section {
+    display: flex;
+    flex-direction: column;
+  }
+  .section > * {
+    min-width: 0;
+  }
+}
+@media (min-width: 600px) {
+  .grid.four {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (min-width: 900px) {
+  .section {
+    padding-top: 104px;
+  }
+  .section.first {
+    padding-top: 44px;
+  }
+  .lead {
+    margin-top: 18px;
+    font-size: 19px;
+  }
+}
+
+/* a small tool beside a photo */
+.tool {
+  display: grid;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--sheet);
+  box-shadow: var(--lift);
+  overflow: hidden;
+}
+.tool > picture > img {
+  width: 100%;
+  height: 210px;
+  object-fit: cover;
+  background: #e6dccd;
+}
+.tool > .in {
+  min-width: 0;
+  padding: 20px;
+}
+@media (min-width: 900px) {
+  .tool {
+    grid-template-columns: 0.85fr 1fr;
+  }
+  .tool.right {
+    grid-template-columns: 1fr 0.85fr;
+  }
+  .tool.right > picture {
+    order: 2;
+  }
+  .tool > picture {
+    position: relative;
+  }
+  .tool > picture > img {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+  }
+  .tool > .in {
+    align-self: center;
+    padding: 40px 48px;
+  }
+}
+
 /* long reading: patterns, articles, legal pages */
 .prose {
   max-width: 680px;

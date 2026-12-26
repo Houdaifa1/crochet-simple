@@ -43,18 +43,23 @@ export function listTitle(o: {
   allFree: boolean;
   freeOnly: boolean;
   page: number;
-  // fills "{count}" in the admin's title, so the number stays right as patterns are added
+  // fill "{count}" and "{free}" in the title, so the numbers stay right as patterns are added
   count?: number;
+  free?: number;
 }): string {
   const label = o.name
     ? saysCrochet(o.name)
       ? titleCase(o.name)
       : `${titleCase(o.name)} Crochet Patterns`
     : 'Crochet Patterns';
+  // a title that counts free patterns says nothing true once there are none
+  const own = o.seoTitle && !(o.free === 0 && /\{free\}/.test(o.seoTitle)) ? o.seoTitle : undefined;
   const base =
-    o.seoTitle && !o.freeOnly
-      ? o.seoTitle
+    own && !o.freeOnly
+      ? own
           .replace(/\{count\}/g, o.count ? String(o.count) : '')
+          .replace(/\{free\}/g, o.free ? String(o.free) : '')
+          .replace(/\{Free\}/g, o.allFree ? 'Free' : '')
           .replace(/\s+/g, ' ')
           .trim()
       : `${o.allFree || o.freeOnly ? 'Free ' : ''}${label}`;
@@ -64,12 +69,6 @@ export function listTitle(o: {
 // every numbered page of a list describes itself differently in search results
 export const pagedDescription = (description: string, page: number, pages: number): string =>
   page > 1 ? `${description} Page ${page} of ${pages}.` : description;
-
-export function freeHeading(name?: string): string {
-  if (!name) return 'Free crochet patterns';
-  const n = name.toLowerCase();
-  return saysCrochet(n) ? `Free ${n}` : `Free ${n} crochet patterns`;
-}
 
 // a "free only" page is built only when it shows something different from the full list
 export const needsFreePage = (free: boolean[]): boolean =>
@@ -86,6 +85,25 @@ export function freeRedirects(pathnames: string[]): string[] {
     .sort()
     .flatMap((p) => [`${p}free/ ${p} 301`, `${p}free/* ${p} 301`]);
 }
+
+// a category joined to another page sends its old address, with its old numbered pages, there for good
+export function movedRedirects(
+  pathnames: string[],
+  moved: Readonly<Record<string, { category: string } | { pattern: string }>>,
+): string[] {
+  const built = new Set(pathnames.map((p) => `/${p.replace(/^\/+|\/+$/g, '')}/`));
+  return Object.entries(moved).flatMap(([id, move]) => {
+    const from = `/patterns/category/${id}/`;
+    const to =
+      'category' in move ? `/patterns/category/${move.category}/` : `/patterns/${move.pattern}/`;
+    return !built.has(from) && built.has(to) ? [`${from} ${to} 301`, `${from}* ${to} 301`] : [];
+  });
+}
+
+// tells search engines that the page, not the file, is the one to show: the page has the photos, the
+// steps and the way to everything else
+export const pdfHeaders = (site: string): string =>
+  `\n# the pattern page is the one to show in search, not the bare file\n/downloads/:slug.pdf\n  Link: <${new URL('/patterns/', site).href}:slug/>; rel="canonical"\n`;
 
 // a pattern without a free PDF sends its old download address to its own page;
 // temporary, because the PDF can come back

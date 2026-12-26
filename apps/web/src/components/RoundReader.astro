@@ -1,0 +1,220 @@
+---
+import type { ImageMetadata } from 'astro';
+import { Picture } from 'astro:assets';
+import { FIRST_ROUND, ROUNDS } from '../data/rounds';
+import { sharpCapped } from '../lib/sizes';
+
+interface Props {
+  photo: ImageMetadata;
+}
+const { photo } = Astro.props;
+const now = ROUNDS[FIRST_ROUND - 1]!;
+---
+
+<div class="tool lesson">
+  <Picture
+    src={photo}
+    alt=""
+    formats={['avif']}
+    fallbackFormat="webp"
+    widths={[400, 560, 720, 960]}
+    sizes={sharpCapped('(min-width: 1320px) 556px, (min-width: 900px) 42vw, calc(100vw - 48px)')}
+    loading="lazy"
+    decoding="async"
+  />
+  <div class="in">
+    <p class="say" role="status">
+      {now[2]}
+    </p>
+    <p class="cnt">
+      <b class="num">{now[1]}</b> stitches in this round
+    </p>
+    <div class="slider">
+      <button class="step prev" type="button" aria-label="Round before">
+        ‹
+      </button>
+      <input
+        type="range"
+        min="1"
+        max={ROUNDS.length}
+        value={FIRST_ROUND}
+        aria-label="Round"
+        aria-valuetext={`Round ${FIRST_ROUND}`}
+      />
+      <button class="step next" type="button" aria-label="Next round">
+        ›
+      </button>
+    </div>
+    <button class="terms" type="button" role="switch" aria-checked="false">
+      Show UK terms
+    </button>
+    <ol class="lines" tabindex="0" aria-label="The pattern">
+      {ROUNDS.map(([line, stitches, plain], i) => (
+        <li class:list={{ on: i === FIRST_ROUND - 1 }} data-plain={plain} data-count={stitches}>
+          <b>{line}</b>
+          <i>
+            R{i + 1} · {stitches}
+          </i>
+        </li>
+      ))}
+    </ol>
+  </div>
+</div>
+
+<script>
+  for (const el of document.querySelectorAll<HTMLElement>('.lesson')) {
+    const rows = [...el.querySelectorAll<HTMLElement>('.lines li')];
+    const lines = rows.map((r) => r.querySelector('b')!.textContent ?? '');
+    const range = el.querySelector<HTMLInputElement>('input[type=range]')!;
+    const say = el.querySelector<HTMLElement>('.say')!;
+    const num = el.querySelector<HTMLElement>('.num')!;
+    const uk = el.querySelector<HTMLButtonElement>('.terms')!;
+    let k = Number(range.value);
+    // the same stitch under its other name
+    const words = (s: string) =>
+      uk.getAttribute('aria-checked') === 'true'
+        ? s.replace(/\bsc\b/g, 'dc').replace(/single crochet/g, 'double crochet')
+        : s;
+    const write = () => {
+      rows.forEach((r, i) => {
+        r.classList.toggle('on', i === k - 1);
+        r.querySelector('b')!.textContent = words(lines[i]!);
+      });
+      say.textContent = words(rows[k - 1]!.dataset['plain']!);
+      num.textContent = rows[k - 1]!.dataset['count']!;
+    };
+    const go = (i: number) => {
+      k = Math.min(rows.length, Math.max(1, i));
+      range.value = String(k);
+      range.setAttribute('aria-valuetext', `Round ${k}`);
+      write();
+    };
+    range.addEventListener('input', () => go(Number(range.value)));
+    el.querySelector('.next')!.addEventListener('click', () => go(k === rows.length ? 1 : k + 1));
+    el.querySelector('.prev')!.addEventListener('click', () => go(k - 1));
+    rows.forEach((r, i) => r.addEventListener('click', () => go(i + 1)));
+    uk.addEventListener('click', () => {
+      uk.setAttribute('aria-checked', String(uk.getAttribute('aria-checked') !== 'true'));
+      write();
+    });
+  }
+</script>
+
+<style>
+  .say {
+    margin: 0;
+    min-height: 2.5em;
+    font: 400 23px/1.25 var(--serif);
+    letter-spacing: -0.01em;
+  }
+  .cnt {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 10px 0 0;
+    color: var(--muted);
+  }
+  .num {
+    font: 400 46px/1 var(--serif);
+    letter-spacing: -0.03em;
+    color: var(--blue);
+    font-variant-numeric: tabular-nums;
+  }
+  .slider {
+    display: grid;
+    grid-template-columns: 48px 1fr 48px;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .slider input {
+    width: 100%;
+    height: 44px;
+    margin: 0;
+    accent-color: var(--blue);
+  }
+  .step {
+    width: 48px;
+    height: 48px;
+    border: 1px solid var(--edge-strong);
+    border-radius: 50%;
+    background: var(--sheet);
+    color: var(--blue);
+    font: 600 22px/1 var(--sans);
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .terms {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    margin-top: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: 600 15px/1 var(--sans);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .terms::before {
+    content: '';
+    width: 42px;
+    height: 24px;
+    border-radius: 99px;
+    background: radial-gradient(circle 9px at 12px 50%, #fff 98%, transparent), #8d877c;
+  }
+  .terms[aria-checked='true']::before {
+    background: radial-gradient(circle 9px at 30px 50%, #fff 98%, transparent), var(--blue);
+  }
+  .lines {
+    max-height: 216px;
+    margin: 10px 0 0;
+    padding: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    list-style: none;
+    border-block: 1px solid var(--edge);
+  }
+  .lines li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 36px;
+    padding: 3px 10px;
+    border-radius: 8px;
+    font-size: 15px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .lines i {
+    font-style: normal;
+    font-variant-numeric: tabular-nums;
+  }
+  .lines b {
+    font-weight: 500;
+  }
+  .lines li.on {
+    background: color-mix(in srgb, var(--pink) 13%, var(--sheet));
+    color: var(--ink);
+  }
+  .lines li.on b {
+    font-weight: 700;
+  }
+  :is(.terms, .step, .lines):focus-visible {
+    outline: 3px solid var(--blue);
+    outline-offset: 2px;
+  }
+  :global(html:not(.js)) :is(.slider, .terms) {
+    display: none;
+  }
+  @media (min-width: 900px) {
+    .lines {
+      max-height: 252px;
+    }
+    .say {
+      font-size: 30px;
+    }
+  }
+</style>

@@ -199,9 +199,10 @@ test.describe('search engines and Pinterest', () => {
     page,
     request,
   }) => {
-    // the full list mixes free and paid patterns, so its free page is real and has its switch
+    // the full list mixes free and paid patterns, so its free page is real and linked from it
     await visit(page, '/patterns/');
-    await expect(page.locator('a.toggle')).toHaveAttribute('href', '/patterns/free/#patterns');
+    await expect(page.locator('.lead a')).toHaveAttribute('href', '/patterns/free/');
+    await expect(page.locator('.lead a')).toHaveText('4 have a free PDF');
     await visit(page, '/patterns/free/');
     expect(await page.locator('link[rel=canonical]').getAttribute('href')).toBe(
       `${SITE}/patterns/free/`,
@@ -213,7 +214,7 @@ test.describe('search engines and Pinterest', () => {
     );
     expect((await request.get('/patterns/category/bags/free/')).status()).toBe(404);
     await visit(page, '/patterns/category/bags/');
-    await expect(page.locator('a.toggle')).toHaveCount(0);
+    await expect(page.locator('.flags button:visible')).toHaveCount(0);
     const sitemap = await (await request.get('/sitemap-0.xml')).text();
     expect(sitemap).toContain(`${SITE}/patterns/free/`);
     expect(sitemap).not.toContain('/category/bags/free/');
@@ -224,6 +225,14 @@ test.describe('search engines and Pinterest', () => {
     );
     expect(redirects).toContain('/patterns/category/bags/free/ /patterns/category/bags/ 301\n');
     expect(redirects).not.toContain('/patterns/free/ ');
+    // the bare PDF file names the pattern page as the one to show in search
+    const headers = readFileSync(
+      resolve(import.meta.dirname, '../../apps/web/dist-test/_headers'),
+      'utf8',
+    );
+    expect(headers).toContain(
+      `/downloads/:slug.pdf\n  Link: <${SITE}/patterns/:slug/>; rel="canonical"`,
+    );
   });
 
   test('a pattern shows its skill level, time and video, and YouTube loads only on play', async ({
@@ -346,7 +355,8 @@ test.describe('search engines and Pinterest', () => {
       expect(axe.violations).toEqual([]);
       await visit(page, '/patterns/blue-market-bag/');
       await expect(page.locator('[data-purchase]')).toHaveCount(0);
-      await expect(page.locator('a[href="/downloads/blue-market-bag.pdf"]')).toBeVisible();
+      // one button at the top, one after the last step
+      await expect(page.locator('a[href="/downloads/blue-market-bag.pdf"]')).toHaveCount(2);
     });
   }
 
@@ -410,7 +420,8 @@ test.describe('search engines and Pinterest', () => {
     expect(llms).toContain(`(${SITE}/patterns/blue-market-bag/): `);
     expect(llms).not.toContain('/search/');
     const feed = await (await request.get('/rss.xml')).text();
-    expect(feed.match(/<item>/g)).toHaveLength(12);
+    // 7 patterns, 5 stories and the guide the site writes itself
+    expect(feed.match(/<item>/g)).toHaveLength(13);
     expect(await (await request.get('/ads.txt')).text()).toBe(
       'google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0\n',
     );
@@ -457,7 +468,7 @@ test.describe('information pages and journal guides', () => {
   test('the About introduction and story remain editable content', async ({ page }) => {
     await visit(page, '/about/');
     await expect(page.locator('h1')).toContainText('Test fixture: patterns');
-    await expect(page.locator('.hero .lede')).toContainText('Test fixture story paragraph');
+    await expect(page.locator('.hero .lead')).toContainText('Test fixture story paragraph');
     await expect(page.locator('.story')).toContainText('A second test paragraph.');
     await expect(page.locator('.hero picture source[type="image/avif"]')).toHaveCount(3);
     await expect(page.locator('.main-photo img')).toHaveAttribute('fetchpriority', 'high');
@@ -469,7 +480,9 @@ test.describe('information pages and journal guides', () => {
     );
     expect(later.length).toBeGreaterThanOrEqual(4);
     for (const m of later) expect(m[0]).toContain('loading="lazy"');
-    await expect(page.locator('.work-photo figcaption')).toHaveText(['Cup cozy', 'Pouch']);
+    // the numbers are counted, never typed
+    await expect(page.locator('.numbers b')).toHaveText(['7', '4', '0']);
+    await expect(page.locator('.why figure')).toHaveCount(3);
   });
 
   test('the Journal links to real guides and the pattern collection', async ({ page }) => {
@@ -478,7 +491,19 @@ test.describe('information pages and journal guides', () => {
     await expect(featured).toBeVisible();
     const destination = await featured.getAttribute('href');
     expect(destination).toMatch(/^\/journal\/[^/]+\/$/);
-    await expect(page.locator('.practice .btn')).toHaveAttribute('href', '/patterns/');
+    await expect(page.locator('.practice .button')).toHaveAttribute('href', '/patterns/');
+    // the round reader steps through a pattern and says it in plain words
+    const reader = page.locator('.lesson');
+    await expect(reader.locator('.num')).toHaveText('30');
+    await reader.getByRole('button', { name: 'Round before' }).click();
+    await expect(reader.locator('.num')).toHaveText('24');
+    await expect(reader.locator('li.on b')).toHaveText('(2 sc, inc) × 6');
+    await reader.getByRole('switch').click();
+    await expect(reader.locator('li.on b')).toHaveText('(2 dc, inc) × 6');
+    // the gauge check answers while typing
+    await expect(page.locator('.fit-out')).toHaveText('Yours will measure 42.7 in');
+    await page.getByLabel('Stitches in yours').fill('16');
+    await expect(page.locator('.fit-tip')).toHaveText('That is a match. Keep your hook and start.');
     await featured.click();
     await expect(page.locator('article.prose')).toBeVisible();
     await expect(page.locator('meta[name="robots"]')).not.toHaveAttribute('content', /noindex/);
@@ -491,7 +516,7 @@ test.describe('information pages and journal guides', () => {
       await expect(element).toHaveCSS('animation-name', 'none');
     await expect(page.locator('.main-photo')).toBeVisible();
     await page.goto('/journal/');
-    await expect(page.locator('.featured .media img')).toHaveCSS('transition-duration', '0s');
+    await expect(page.locator('.featured img')).toHaveCSS('transition-duration', '0s');
   });
 
   test('the photo board and story work without scripts', async ({ browser }) => {
@@ -697,10 +722,35 @@ test.describe('patterns', () => {
     await expect(button).toHaveCSS('color', 'rgb(255, 255, 255)');
   });
 
-  test('lists six per page with numbered pages', async ({ page }) => {
+  test('lists six at first, the rest with one tap, and numbered pages for search engines', async ({
+    page,
+  }) => {
     await visit(page, '/patterns/');
     await expect(page.locator('.grid .card')).toHaveCount(6);
     await expect(page.locator('.pager a[aria-current=page]')).toHaveText('1');
+    await expect(page.locator('.pager a[rel="next"]')).toHaveAttribute(
+      'href',
+      /^\/patterns\/page\/2\//,
+    );
+    await page.getByRole('button', { name: 'Show more patterns' }).click();
+    await expect(page.locator('.grid .card')).toHaveCount(7);
+    await expect(page.getByRole('button', { name: 'Show more patterns' })).toBeHidden();
+    // a card added this way looks and leads like any other
+    const last = page.locator('.grid .card').last();
+    await expect(last).toHaveAttribute('href', /^\/patterns\/[a-z-]+\/$/);
+    await last.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() => last.locator('img').evaluate((i) => (i as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
+    // Back from the pattern finds all of them again, at the same spot
+    const y = await page.evaluate(() => Math.round(scrollY));
+    await last.click();
+    await expect(page.locator('h1')).not.toHaveText('Crochet patterns');
+    await page.goBack();
+    await expect(page.locator('.grid .card')).toHaveCount(7);
+    await expect
+      .poll(() => page.evaluate((was) => Math.abs(scrollY - was), y))
+      .toBeLessThanOrEqual(2);
     await visit(page, '/patterns/page/2/');
     await expect(page.locator('.grid .card')).toHaveCount(1);
   });
@@ -714,27 +764,55 @@ test.describe('patterns', () => {
       await expect(cards.nth(1)).toHaveAttribute('href', '/patterns/laptop-sleeve/');
       await expect(cards.nth(0).locator('.badge')).toHaveText('On Etsy');
       await expect(cards.nth(1).locator('.badge')).toHaveText('On Etsy');
-      await page.locator('a.toggle').click();
-      await expect(page).toHaveURL(/\/patterns\/free\/$/);
+      await page.getByRole('button', { name: 'Free PDF' }).click();
+      await expect(page.locator('.count')).toHaveText('4 patterns');
       await expect(page.locator('.grid .card')).toHaveCount(4);
       await expect(page.locator('.grid .badge.etsy')).toHaveCount(0);
     });
   }
 
-  test('"Free only" shows only free patterns, on its own address', async ({ page }) => {
+  test('the filters narrow the patterns in place and can be shared', async ({ page }) => {
     await visit(page, '/patterns/');
-    await page.locator('a.toggle').click();
-    await expect(page).toHaveURL(/\/patterns\/free\/$/);
-    await expect(page.locator('.grid .card')).toHaveCount(4);
+    const free = page.getByRole('button', { name: 'Free PDF' });
+    const etsy = page.getByRole('button', { name: 'On Etsy' });
+    await free.click();
+    await expect(free).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(/\?show=free$/);
     expect(await page.locator('.grid .card .badge').allTextContents()).toEqual(
       Array(4).fill('Free PDF'),
     );
+    // a pattern is free or on Etsy, so the other choice takes over
+    await etsy.click();
+    await expect(free).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.count')).toHaveText('2 patterns');
+    await etsy.click();
+    await expect(page.locator('.grid .card')).toHaveCount(6);
+    await expect(page).toHaveURL(/\/patterns\/$/);
+    await visit(page, '/patterns/?show=easy');
+    await expect(page.locator('.count')).toHaveText('1 pattern');
+    await expect(page.locator('.grid .card')).toHaveAttribute('href', '/patterns/blue-market-bag/');
   });
 
-  test('categories without free patterns have no "Free only" switch', async ({ page }) => {
+  test('the page of free patterns shows only those, and leads back to all of them', async ({
+    page,
+  }) => {
+    await visit(page, '/patterns/free/');
+    await expect(page.locator('h1')).toHaveText('Free crochet patterns with PDF');
+    expect(await page.locator('.grid .card .badge').allTextContents()).toEqual(
+      Array(4).fill('Free PDF'),
+    );
+    const free = page.getByRole('button', { name: 'Free PDF' });
+    await expect(free).toHaveAttribute('aria-pressed', 'true');
+    await free.click();
+    await expect(page).toHaveURL(/\/patterns\/$/);
+    await expect(page.locator('h1')).toHaveText('Crochet patterns');
+    await expect(page.locator('.grid .card')).toHaveCount(6);
+  });
+
+  test('a filter that would show everything or nothing is left out', async ({ page }) => {
     await visit(page, '/patterns/category/tech-cases/');
     await expect(page.locator('.grid .card')).toHaveCount(2);
-    await expect(page.locator('a.toggle')).toHaveCount(0);
+    await expect(page.locator('.flags button:visible')).toHaveCount(0);
   });
 
   test('a pattern with only the required fields leaves no empty boxes', async ({ page }) => {
@@ -937,10 +1015,11 @@ test.describe('patterns', () => {
     await expect(page.locator('.status')).toContainText('Nothing found');
   });
 
-  test('the pattern list narrows while typing, without pressing Enter', async ({ page }) => {
+  test('the pattern list narrows while typing, over every pattern on the site', async ({
+    page,
+  }) => {
     await visit(page, '/patterns/');
-    const cards = page.locator('.grid a.card:visible');
-    const all = await cards.count();
+    const cards = page.locator('.grid a.card');
     const input = page.locator('#q');
     await input.click();
     await input.pressSequentially('ba');
@@ -949,37 +1028,49 @@ test.describe('patterns', () => {
     await expect(cards.first()).toHaveAttribute('href', '/patterns/blue-market-bag/');
     await expect(page.locator('.pager')).toBeHidden();
     expect(new URL(page.url()).searchParams.get('q')).toBe('ba');
-    // a pattern on the next page is listed below the cards
-    await input.fill('panda');
-    await expect(page.locator('.more')).toBeVisible();
-    await expect(page.locator('.more li a').first()).toHaveAttribute(
-      'href',
-      '/patterns/crochet-panda/',
-    );
+    // a pattern from the next page comes up as a card too, small typing mistakes forgiven
+    for (const q of ['panda', 'pandda']) {
+      await input.fill(q);
+      await expect(cards).toHaveCount(1);
+      await expect(cards.first()).toHaveAttribute('href', '/patterns/crochet-panda/');
+    }
     await input.fill('zzzz');
-    await expect(page.locator('.count')).toContainText('Nothing found');
+    await expect(page.locator('.count')).toHaveText('0 patterns for “zzzz”');
+    await expect(page.locator('.nothing')).toBeVisible();
     await expect(cards).toHaveCount(0);
     // clearing the box brings the whole list back
     await input.fill('');
-    await expect(cards).toHaveCount(all);
-    await expect(page.locator('.more')).toBeHidden();
+    await expect(cards).toHaveCount(6);
+    await expect(page.locator('.nothing')).toBeHidden();
     // a shared link opens with the search already done
     await visit(page, '/patterns/?q=cozy');
     await expect(page.locator('.count')).toHaveText('1 pattern for “cozy”');
   });
 
-  test('search says so when it cannot load, and works again once it can', async ({ page }) => {
-    await page.route('**/pagefind/**', (r) => r.abort());
+  test('the list says so when it cannot load, and works again once it can', async ({ page }) => {
+    await page.route('**/patterns/all.json', (r) => r.abort());
     await visit(page, '/patterns/');
     const input = page.locator('#q');
     await input.click();
     await input.pressSequentially('bag');
     await expect(page.locator('.count')).toHaveText(
-      'Search could not load. Check your connection and type again.',
+      'The patterns could not load. Check your connection and try again.',
     );
-    await page.unroute('**/pagefind/**');
+    await page.unroute('**/patterns/all.json');
     await input.pressSequentially('s');
     await expect(page.locator('.count')).toHaveText('1 pattern for “bags”');
+  });
+
+  test('the search page starts with popular patterns and finds text inside stories', async ({
+    page,
+  }) => {
+    await visit(page, '/search/');
+    await expect(page.locator('.popular .card').first()).toBeVisible();
+    await page.locator('#q').fill('abbreviations');
+    await expect(page.locator('.popular')).toBeHidden();
+    await expect(page.locator('.results a[href^="/journal/"]').first()).toBeVisible();
+    await page.locator('#q').fill('');
+    await expect(page.locator('.popular')).toBeVisible();
   });
 });
 
@@ -1065,16 +1156,13 @@ test.describe('touch and links', () => {
   test('the Journal link is in the menu and the footer on every page', async ({ page }) => {
     for (const path of PAGES) {
       await visit(page, path);
-      // the menu link may point to the story last read there; it always leads into the journal
       const menu = page.locator('.dock a[data-tab="journal"]');
       await expect(menu, path).toBeVisible();
       await expect(menu, path).toHaveText('Journal');
-      await expect(menu, path).toHaveAttribute('href', /^\/journal\//);
+      await expect(menu, path).toHaveAttribute('href', '/journal/');
       await expect(page.locator('footer a[href="/journal/"]'), path).toHaveText('Journal');
     }
     await visit(page, '/');
-    await expect(page.locator('.ending .actions a.quiet')).toHaveAttribute('href', '/journal/');
-    await visit(page, '/about/');
     await expect(page.locator('main a[href="/journal/"]')).toHaveText('Read the journal');
   });
 

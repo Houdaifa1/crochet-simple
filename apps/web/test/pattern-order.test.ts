@@ -35,3 +35,19 @@ test('free patterns keep their date order even when they also have an Etsy link'
 test('patterns with the same availability and date retain their existing order', () => {
   expect(comparePatterns(pattern('first', '2026-10-01'), pattern('second', '2026-10-01'))).toBe(0);
 });
+
+test('the chosen free patterns open the free ones, and never pass a live Etsy product', () => {
+  const all = [
+    pattern('newest', '2026-12-01', undefined, {}),
+    pattern('pig', '2026-06-01', undefined, {}),
+    pattern('collar', '2026-05-01', undefined, {}),
+    pattern('etsy', '2026-04-01', 'https://www.etsy.com/listing/1'),
+  ];
+  const first = ['collar', 'pig', 'etsy'];
+  expect(all.sort((a, b) => comparePatterns(a, b, first)).map((p) => p.id)).toEqual([
+    'etsy',
+    'collar',
+    'pig',
+    'newest',
+  ]);
+});

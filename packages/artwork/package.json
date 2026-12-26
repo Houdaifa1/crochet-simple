@@ -4,6 +4,7 @@
   "private": true,
   "description": "Approved one-line drawings and the geometry engine for the homepage yarn route.",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts"
   },

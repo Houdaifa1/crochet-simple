@@ -1,39 +1,47 @@
 ---
-import PageHead from '../components/PageHead.astro';
+import PatternCard from '../components/PatternCard.astro';
+import SearchBox from '../components/SearchBox.astro';
+import { FREE_FIRST } from '../data/home';
 import Base from '../layouts/Base.astro';
+import { categories, patterns } from '../lib/content';
+import { pick } from '../lib/picks';
+
+const [all, cats] = await Promise.all([patterns(), categories()]);
+const names = new Map(cats.map((c) => [c.category.id, c.category.data.name]));
+const popular = pick(all, { picks: FREE_FIRST, count: 8 });
 ---
 
 <Base
   title="Search | Crochet Simplified"
   description="Search Crochet Simplified patterns and journal stories."
-  current="patterns"
+  current="none"
   noindex
 >
-  <div class="wrap">
-    <PageHead title="Search">
-      <form class="search" role="search" action="/search/" method="get">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="11" cy="11" r="6.5"></circle>
-          <path d="m16 16 4 4"></path>
-        </svg>
-        <label class="visually-hidden" for="q">
-          Search patterns and stories
-        </label>
-        <input
-          id="q"
-          name="q"
-          type="search"
-          placeholder="Search patterns and stories"
-          autocomplete="off"
-        />
-      </form>
-    </PageHead>
+  <div class="section first">
+    <h1 class="big">
+      Find your <em>next piece</em>
+    </h1>
+    <SearchBox placeholder="Search patterns and stories" label="Search patterns and stories" />
     <p class="status" role="status" aria-live="polite"></p>
-    <ol class="results"></ol>
+    <ol class="results" hidden></ol>
+    <section class="popular" aria-labelledby="h-popular">
+      <h2 id="h-popular">Popular patterns</h2>
+      <div class="grid four">
+        {popular.map((p) => (
+          <PatternCard
+            pattern={p}
+            category={names.get(p.data.category.id) ?? ''}
+            headingLevel={3}
+          />
+        ))}
+      </div>
+    </section>
   </div>
 </Base>
 
 <script>
+  import { loadCatalog, photo } from '../lib/catalog';
+  import { find } from '../lib/find';
   import {
     SEARCH_FAILED,
     hitHtml,
@@ -41,40 +49,71 @@ import Base from '../layouts/Base.astro';
     resultWords,
     search,
     searchReady,
+    type Hit,
   } from '../lib/search';
 
   const input = document.querySelector<HTMLInputElement>('#q')!;
   const status = document.querySelector<HTMLElement>('.status')!;
   const list = document.querySelector<HTMLOListElement>('.results')!;
+  const popular = document.querySelector<HTMLElement>('.popular')!;
   let current = '';
 
+  // patterns whose name fits, small typing mistakes forgiven
+  const named = async (q: string): Promise<Hit[]> => {
+    const { items } = await loadCatalog('high');
+    return find(items, q).map((p) => ({
+      url: `/patterns/${p.s}/`,
+      title: p.t,
+      type: 'Pattern',
+      image: photo(p),
+      excerpt: [p.k, p.l, p.f ? 'Free PDF' : p.e ? 'On Etsy' : ''].filter(Boolean).join(' · '),
+    }));
+  };
+  // everything that has the words somewhere in its text, the journal included
+  const written = async (q: string): Promise<Hit[] | null> => search(q);
+
+  const MOST = 40;
   async function run(q: string) {
     const query = q.trim();
     current = query;
     history.replaceState(null, '', query ? `?q=${encodeURIComponent(query)}` : location.pathname);
+    popular.hidden = query !== '';
+    list.hidden = query === '';
     if (!query) {
       list.replaceChildren();
       status.textContent = '';
       return;
     }
     if (!searchReady()) status.textContent = 'Searching…';
-    let results;
-    try {
-      results = await search(query);
-    } catch {
-      if (query === current) status.textContent = SEARCH_FAILED;
+    const [byName, byText] = await Promise.allSettled([named(query), written(query)]);
+    if (query !== current) return;
+    if (byName.status === 'rejected' && byText.status === 'rejected') {
+      status.textContent = SEARCH_FAILED;
       return;
     }
-    if (!results || query !== current) return;
-    status.textContent = results.length
-      ? `${resultWords(results.length, 'result', 'results')} for “${query}”`
-      : `Nothing found for “${query}”. Try a shorter word, like bag or hat.`;
-    list.innerHTML = results.map(hitHtml).join('');
+    // a newer search has already started
+    if (byText.status === 'fulfilled' && byText.value === null) return;
+    const first = byName.status === 'fulfilled' ? byName.value : [];
+    const more = byText.status === 'fulfilled' ? (byText.value ?? []) : [];
+    const seen = new Set(first.map((h) => h.url));
+    const hits = [...first, ...more.filter((h) => !seen.has(h.url))].slice(0, MOST);
+    status.textContent = hits.length
+      ? `${resultWords(hits.length, 'result', 'results')} for “${query}”`
+      : `Nothing found for “${query}”. Try a shorter word, like bear or hat.`;
+    popular.hidden = hits.length > 0;
+    list.innerHTML = hits.map(hitHtml).join('');
   }
 
   input.addEventListener('input', () => run(input.value));
-  input.addEventListener('focus', () => void loadSearch().catch(() => undefined), { once: true });
-  document.querySelector('form')!.addEventListener('submit', (e) => {
+  input.addEventListener(
+    'focus',
+    () => {
+      loadCatalog().catch(() => undefined);
+      loadSearch().catch(() => undefined);
+    },
+    { once: true },
+  );
+  document.querySelector<HTMLFormElement>('form.search')!.addEventListener('submit', (e) => {
     e.preventDefault();
     run(input.value);
     input.blur();
@@ -87,51 +126,6 @@ import Base from '../layouts/Base.astro';
 </script>
 
 <style>
-  .search {
-    position: relative;
-    max-width: 640px;
-    margin: 24px 0 0;
-  }
-  .search input {
-    width: 100%;
-    height: 56px;
-    padding: 0 20px 0 50px;
-    border: 1px solid rgb(42 41 37 / 0.18);
-    border-radius: 3px;
-    background: var(--sheet);
-    font: 17px var(--sans);
-    color: var(--ink);
-    text-overflow: ellipsis;
-    -webkit-appearance: none;
-    appearance: none;
-  }
-  /* an empty box keeps no room for the clear button, so the end of the hint is not cut off; on a screen
-     too narrow for the whole hint it ends in dots rather than half a letter */
-  .search input:placeholder-shown::-webkit-search-cancel-button {
-    display: none;
-  }
-  .search svg {
-    position: absolute;
-    left: 18px;
-    top: 50%;
-    width: 20px;
-    height: 20px;
-    transform: translateY(-50%);
-    fill: none;
-    stroke: var(--muted);
-    stroke-width: 2;
-    stroke-linecap: round;
-  }
-  /* the whole hint fits on small phones; 16px, so a phone does not zoom in on the tap */
-  @media (max-width: 359px) {
-    .search input {
-      padding: 0 12px 0 44px;
-      font-size: 16px;
-    }
-    .search svg {
-      left: 14px;
-    }
-  }
   .status {
     min-height: 1.5em;
     margin: 20px 0 8px;
@@ -140,5 +134,11 @@ import Base from '../layouts/Base.astro';
   /* room for the results from the start, so the footer never jumps when they arrive */
   .results {
     min-height: 100svh;
+  }
+  .popular h2 {
+    margin: 0 0 16px;
+    font-size: clamp(28px, 7vw, 40px);
+    line-height: 1.05;
+    letter-spacing: -0.03em;
   }
 </style>

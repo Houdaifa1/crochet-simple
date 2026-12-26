@@ -35,18 +35,63 @@ const define = (
   commands: validateCommands(raw, file),
 });
 
-export const DRAWINGS: readonly Drawing[] = [
-  define('bag', 'Blue market bag', 'blue-market-bag', [440, 0, 790, 930], bag),
-  define('daisy', 'Daisy clip', 'daisy-clip', [330, 130, 1000, 700], daisy),
-  define('cozy', 'Olive cup cozy', 'olive-cup-cozy', [590, -50, 620, 930], cozy),
-  define('pouch', 'AirPods pouch', 'airpods-pouch', [455, 95, 1120, 800], pouch),
-  define('laptop', 'Laptop sleeve', 'laptop-sleeve', [185, 215, 1310, 480], laptop),
-  define('hat', 'Bucket hat', 'bucket-hat', [385, 75, 870, 805], hat),
-  define('panda', 'Crochet panda', 'crochet-panda', [925, 180, 930, 1270], panda),
-];
+// each drawing stands on its own, so a page carries only the ones it draws
+export const bagDrawing = /* @__PURE__ */ define(
+  'bag',
+  'Blue market bag',
+  'blue-market-bag',
+  [440, 0, 790, 930],
+  bag,
+);
+export const daisyDrawing = /* @__PURE__ */ define(
+  'daisy',
+  'Daisy clip',
+  'daisy-clip',
+  [330, 130, 1000, 700],
+  daisy,
+);
+export const cozyDrawing = /* @__PURE__ */ define(
+  'cozy',
+  'Olive cup cozy',
+  'olive-cup-cozy',
+  [590, -50, 620, 930],
+  cozy,
+);
+export const pouchDrawing = /* @__PURE__ */ define(
+  'pouch',
+  'AirPods pouch',
+  'airpods-pouch',
+  [455, 95, 1120, 800],
+  pouch,
+);
+export const laptopDrawing = /* @__PURE__ */ define(
+  'laptop',
+  'Laptop sleeve',
+  'laptop-sleeve',
+  [185, 215, 1310, 480],
+  laptop,
+);
+export const hatDrawing = /* @__PURE__ */ define(
+  'hat',
+  'Bucket hat',
+  'bucket-hat',
+  [385, 75, 870, 805],
+  hat,
+);
+export const pandaDrawing = /* @__PURE__ */ define(
+  'panda',
+  'Crochet panda',
+  'crochet-panda',
+  [925, 180, 930, 1270],
+  panda,
+);
 
-export function getDrawing(id: DrawingId): Drawing {
-  const drawing = DRAWINGS.find((d) => d.id === id);
-  if (!drawing) throw new Error(`Unknown drawing ${id}`);
-  return drawing;
-}
+export const DRAWINGS: readonly Drawing[] = [
+  bagDrawing,
+  daisyDrawing,
+  cozyDrawing,
+  pouchDrawing,
+  laptopDrawing,
+  hatDrawing,
+  pandaDrawing,
+];

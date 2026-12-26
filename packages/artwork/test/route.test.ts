@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PRODUCT_ORDER } from '../src/catalog.ts';
+import { DRAWINGS, PRODUCT_ORDER } from '../src/catalog.ts';
 import {
   PathBuilder,
   endPoint,
@@ -7,11 +7,12 @@ import {
   toPathData,
   type PathCommand,
 } from '../src/commands.ts';
+import { boxBottom, type Box } from '../src/geometry.ts';
 import { assertRouteStructure, assertSingleLinePathData } from '../src/invariants.ts';
 import { flatten, polylinePathData } from '../src/polyline.ts';
 import { buildRoute, type Route } from '../src/route.ts';
 import { buildScrollMap } from '../src/scroll-map.ts';
-import { TEST_STORIES, phoneStory } from './fixtures/layouts.ts';
+import { TEST_STORIES, desktopStory, phoneStory } from './fixtures/layouts.ts';
 
 function leaving(commands: readonly PathCommand[], i: number): [number, number] {
   const from = endPoint(commands[i - 1] as PathCommand);
@@ -201,6 +202,19 @@ describe('route rules', () => {
     ).toThrow(/Products must be/);
   });
 
+  it('draws a shorter story when it is given fewer drawings', () => {
+    const story = phoneStory();
+    const pick = [6, 1, 5];
+    const drawings = pick.map((i) => DRAWINGS[i]!);
+    const chapters = drawings.map((d, i) => ({ ...story.layout.chapters[i]!, id: d.id }));
+    const route = buildRoute({ ...story.layout, drawings, chapters });
+    assertRouteStructure(route);
+    expect(route.placements.map((p) => p.id)).toEqual(['panda', 'daisy', 'hat']);
+    expect(() => buildRoute({ ...story.layout, drawings: [], chapters: [] })).toThrow(
+      /Products must be/,
+    );
+  });
+
   it('refuses a wrap on the far side of the photo', () => {
     const story = phoneStory();
     const chapters = story.layout.chapters.map((c, i) =>
@@ -285,5 +299,58 @@ describe('pictures before drawings on phones', () => {
     const segments = [...route.segments];
     [segments[1], segments[2]] = [segments[2]!, segments[1]!];
     expect(() => assertRouteStructure({ ...route, segments })).toThrow('Route order mismatch');
+  });
+});
+
+describe.each([
+  ['phone', true],
+  ['desktop', false],
+] as const)('cards between the chapters on %s', (name, photoFirst) => {
+  const story = name === 'phone' ? phoneStory() : desktopStory();
+  const cards = 640;
+  // every chapter is followed by a block of cards, so the ones after it start lower
+  const chapters = story.layout.chapters.map((chapter, i) => {
+    const down = (box: Box, by: number): Box => ({ ...box, y: box.y + by });
+    const shift = i * cards;
+    const photo = down(photoFirst ? { ...chapter.photo, y: chapter.art.y } : chapter.photo, shift);
+    const text = { ...chapter.text!, y: photo.y + photo.height + 30 };
+    const art = photoFirst
+      ? { ...chapter.art, y: text.y + text.height + 56 }
+      : down(chapter.art, shift);
+    const bottom = Math.max(boxBottom(art), boxBottom(text));
+    const width = story.layout.width - 2 * (photoFirst ? 24 : 100);
+    const after = {
+      x: (story.layout.width - width) / 2,
+      y: bottom + 80,
+      width,
+      height: cards - 200,
+    };
+    return { ...chapter, photo, text, art, after };
+  });
+  const route = buildRoute({
+    ...story.layout,
+    photoFirst,
+    laneGap: photoFirst ? 14 : 34,
+    chapters,
+    end: { x: story.layout.width / 2, y: story.layout.end.y + chapters.length * cards },
+  });
+  const poly = flatten(route.commands);
+
+  it('runs one unbroken line down beside every block of cards, never over it', () => {
+    assertRouteStructure(route);
+    assertSingleLinePathData(toPathData(route.commands), 'route');
+    expect(route.segments.filter((s) => s.kind === 'lane').map((s) => s.chapter)).toEqual([
+      ...PRODUCT_ORDER,
+    ]);
+    for (const { id, after } of chapters)
+      for (let i = 0; i < poly.count; i++) {
+        const inside =
+          poly.xs[i]! > after.x &&
+          poly.xs[i]! < after.x + after.width &&
+          poly.ys[i]! > after.y + 1 &&
+          poly.ys[i]! < after.y + after.height - 1;
+        expect(inside, `${id} cards crossed`).toBe(false);
+      }
+    expect(() => buildScrollMap(poly, route, story.policy)).not.toThrow();
   });
 });

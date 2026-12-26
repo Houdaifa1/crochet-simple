@@ -1,0 +1,64 @@
+---
+interface Props {
+  placeholder: string;
+  label?: string;
+}
+const { placeholder, label = 'Search patterns' } = Astro.props;
+---
+
+<form class="search" role="search" action="/search/" method="get">
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="11" cy="11" r="6.5"></circle>
+    <path d="m16 16 4 4"></path>
+  </svg>
+  <label class="visually-hidden" for="q">
+    {label}
+  </label>
+  <input id="q" name="q" type="search" placeholder={placeholder} autocomplete="off" />
+</form>
+
+<style>
+  .search {
+    position: relative;
+    max-width: 640px;
+    margin: 24px 0 0;
+  }
+  input {
+    width: 100%;
+    padding: 0 18px 0 48px;
+    font: 17px var(--sans);
+    color: var(--ink);
+    text-overflow: ellipsis;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  input::placeholder {
+    color: var(--muted);
+  }
+  /* an empty box keeps no room for the clear button, so the end of the hint is not cut off */
+  input:placeholder-shown::-webkit-search-cancel-button {
+    display: none;
+  }
+  svg {
+    position: absolute;
+    left: 17px;
+    top: 50%;
+    width: 20px;
+    height: 20px;
+    transform: translateY(-50%);
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  /* the whole hint fits on small phones; 16px, so a phone does not zoom in on the tap */
+  @media (max-width: 359px) {
+    input {
+      padding: 0 12px 0 44px;
+      font-size: 16px;
+    }
+    svg {
+      left: 14px;
+    }
+  }
+</style>

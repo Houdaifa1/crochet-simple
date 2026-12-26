@@ -10,6 +10,10 @@
 /pagefind/*
   Cache-Control: public, max-age=3600
 
+# the list of all patterns the browser searches in
+/patterns/all.json
+  Cache-Control: public, max-age=300
+
 # pages (every address ends in a slash): reused for a minute, so pages loaded ahead open at once
 /
   Cache-Control: public, max-age=60

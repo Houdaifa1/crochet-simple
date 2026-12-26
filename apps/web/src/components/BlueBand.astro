@@ -1,0 +1,79 @@
+---
+// the blue band that closes a page: a few words and one clear next step
+interface Props {
+  id: string;
+  title: string;
+  accent: string;
+  text: string;
+  button?: { href: string; label: string; away?: boolean } | undefined;
+}
+const { id, title, accent, text, button } = Astro.props;
+---
+
+<div class="blue">
+  <div>
+    <h2 id={id}>
+      {title} <em>{accent}</em>
+    </h2>
+    <p>{text}</p>
+    <slot />
+  </div>
+  {button && (
+    <a
+      class="button"
+      href={button.href}
+      rel={button.away ? 'noopener' : undefined}
+      target={button.away ? '_blank' : undefined}
+    >
+      {button.label}
+      {button.away && <span class="visually-hidden"> (opens in a new tab)</span>}
+    </a>
+  )}
+</div>
+
+<style>
+  .blue {
+    display: grid;
+    gap: 18px;
+    padding: 30px 24px;
+    border-radius: 20px;
+    background: var(--blue);
+    color: #fff;
+  }
+  h2 {
+    margin: 0;
+    font-size: clamp(32px, 8.6vw, 56px);
+    line-height: 1.02;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+  em {
+    font-style: italic;
+    color: #ffd3e2;
+  }
+  p {
+    margin: 8px 0 0;
+  }
+  .blue .button {
+    justify-self: start;
+    border-color: #fff;
+    background: #fff;
+    color: var(--blue);
+    box-shadow: none;
+    text-decoration: none;
+  }
+  .blue :global(a:focus-visible) {
+    outline: 3px solid #fff;
+    outline-offset: 3px;
+  }
+  @media (min-width: 900px) {
+    .blue {
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      padding: 52px;
+    }
+    .blue .button {
+      justify-self: end;
+    }
+  }
+</style>

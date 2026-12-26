@@ -1,6 +1,6 @@
 ---
 import { Picture } from 'astro:assets';
-import { sharpCapped } from '../lib/sizes';
+import { CARD_WIDTHS, sharpCapped } from '../lib/sizes';
 import { isFree, SKILL, type Pattern } from '../lib/content';
 
 interface Props {
@@ -31,9 +31,9 @@ const H = `h${headingLevel}` as 'h2' | 'h3';
     <Picture
       src={d.cover}
       alt=""
-      formats={['avif', 'webp']}
-      fallbackFormat="jpg"
-      widths={[192, 288, 384, 576, 768]}
+      formats={['avif']}
+      fallbackFormat="webp"
+      widths={CARD_WIDTHS}
       sizes={sharpCapped(imageSizes)}
       loading={eager ? 'eager' : 'lazy'}
       decoding={eager ? 'auto' : 'async'}

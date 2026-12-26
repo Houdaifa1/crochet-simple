@@ -1,4 +1,3 @@
-import { PRODUCT_ORDER } from './catalog.ts';
 import { RouteInvariantError, countPathLetters } from './commands.ts';
 import type { Route } from './route.ts';
 
@@ -13,12 +12,14 @@ export function assertSingleLinePathData(d: string, label = 'path'): void {
 }
 
 export function assertRouteStructure(route: Route): void {
+  const lanes = new Set(route.segments.filter((s) => s.kind === 'lane').map((s) => s.chapter));
   const expected = [
-    ...PRODUCT_ORDER.flatMap((id) =>
-      route.photoFirst
+    ...route.placements.flatMap(({ id }) => [
+      ...(route.photoFirst
         ? [`connector:${id}`, `wrap:${id}`, `connector:${id}`, `drawing:${id}`]
-        : [`connector:${id}`, `drawing:${id}`, `wrap:${id}`],
-    ),
+        : [`connector:${id}`, `drawing:${id}`, `wrap:${id}`]),
+      ...(lanes.has(id) ? [`lane:${id}`] : []),
+    ]),
     'tail:',
   ];
   const actual = route.segments.map((s) => `${s.kind}:${s.chapter ?? ''}`);

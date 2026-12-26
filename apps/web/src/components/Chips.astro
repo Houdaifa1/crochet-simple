@@ -8,38 +8,35 @@ interface Props {
   items: { category: Category; count: number; look: CardLook }[];
   all: CardLook;
   total: number;
+  // the open category, null for all of them, 'none' where the row only leads to the list
   current: string | null;
-  free: boolean;
-  // categories that have a "free only" page of their own
-  freePages: string[];
+  // on the home page the categories come first and the way to everything closes the row
+  home?: boolean;
 }
-const { items, all, total, current, free, freePages } = Astro.props;
-const suffix = free ? 'free/' : '';
-// a choice keeps the page exactly where it is; only the patterns below change
-const href = (id: string) =>
-  `/patterns/category/${id}/${free && freePages.includes(id) ? 'free/' : ''}`;
+const { items, all, total, current, home = false } = Astro.props;
 const at = (id: string | null) => (id === current ? 'page' : undefined);
-const cards = [
-  {
-    id: 'all',
-    name: 'All',
-    count: total,
-    look: all,
-    url: `/patterns/${suffix}`,
-    icon: null,
-  },
-  ...items.map(({ category, count, look }) => ({
-    id: category.id,
-    name: category.data.name,
-    count,
-    look,
-    url: href(category.id),
-    icon: category.data.icon?.src ?? null,
-  })),
-];
+const everything = {
+  id: 'all',
+  name: home ? 'All patterns' : 'All',
+  count: total,
+  look: all,
+  url: '/patterns/',
+  icon: null,
+};
+const each = items.map(({ category, count, look }) => ({
+  id: category.id,
+  name: category.data.name,
+  count,
+  look,
+  url: category.path,
+  icon: category.icon,
+}));
+const cards = home ? [...each, everything] : [everything, ...each];
+// only the cards on screen when the page opens are worth loading with it
+const first = home ? 0 : 2;
 ---
 
-<div class="filters" id="patterns">
+<div class="filters" id={home ? undefined : 'patterns'}>
   <nav class="chips" aria-label="Categories" data-strip>
     {cards.map((c, i) => (
       <a
@@ -53,12 +50,12 @@ const cards = [
           class="pic"
           src={c.look.picture}
           alt=""
-          formats={['avif', 'webp']}
-          fallbackFormat="jpg"
-          widths={[320, 440, 560, 720]}
+          formats={['avif']}
+          fallbackFormat="webp"
+          widths={[320, 440, 560]}
           sizes={sharpCapped(c.look.scene ? '214px' : '264px')}
-          loading={i < 4 ? 'eager' : 'lazy'}
-          decoding={i < 4 ? 'auto' : 'async'}
+          loading={i < first ? 'eager' : 'lazy'}
+          decoding={i < first ? 'auto' : 'async'}
         />
         <span class="badge" aria-hidden="true">
           {c.icon ? (

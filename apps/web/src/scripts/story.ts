@@ -4,6 +4,9 @@ import {
   buildRoute,
   buildScrollMap,
   flatten,
+  daisyDrawing,
+  hatDrawing,
+  pandaDrawing,
   pointAtLength,
   splitIntoPieces,
   type Box,
@@ -14,16 +17,9 @@ import {
 } from '@crochet-simple/artwork';
 
 const NS = 'http://www.w3.org/2000/svg';
-const STYLES: readonly ConnectorStyle[] = [
-  'sweep',
-  'loop',
-  'chain',
-  'rosette',
-  'bow',
-  'swirl',
-  'loop',
-];
-const TIP = '#ff2f83';
+const STYLES: readonly ConnectorStyle[] = ['sweep', 'loop', 'chain'];
+// only the drawings the page shows are sent to the browser
+const DRAWINGS = new Map([pandaDrawing, daisyDrawing, hatDrawing].map((d) => [d.id, d]));
 const clamp = (v: number): number => Math.min(1, Math.max(0, v));
 const ease = (t: number): number => 1 - Math.pow(1 - t, 3);
 
@@ -36,6 +32,7 @@ interface Moving {
 
 interface Scene {
   readonly svg: SVGSVGElement;
+  readonly tip: HTMLElement;
   render(y: number): void;
   remove(): void;
 }
@@ -74,11 +71,27 @@ async function build(
   const heroFigure = story.querySelector<HTMLElement>('.hero-photo')!;
   const hero = box(heroFigure);
   const d = heroFigure.dataset;
+  // the photo is square and cropped to fit; the strand is followed to where the crop leaves it
+  const seen = getComputedStyle(heroFigure.querySelector('img')!);
+  const shape = Math.min(1, hero.height / hero.width);
+  const focus = parseFloat(seen.objectPosition.split(' ')[1] ?? '50') / 100;
+  const strandY = hero.y + (hero.height * (Number(d.yarnY) - (1 - shape) * focus)) / shape;
   const chapterEls = [...story.querySelectorAll<HTMLElement>('.chapter')];
+  // everything between a drawing and the next one, from its first heading to its last card
+  const cardsAfter = (ch: Element): Box | undefined => {
+    const bands: Box[] = [];
+    for (let el = ch.nextElementSibling; el?.matches('.band'); el = el.nextElementSibling)
+      bands.push(box(el.querySelector('.inner') ?? el));
+    const [first] = bands;
+    const last = bands.at(-1);
+    if (!first || !last) return undefined;
+    return { ...first, y: first.y - 8, height: last.y + last.height - first.y + 8 };
+  };
   const chapters: ChapterLayout[] = chapterEls.map((ch, i) => {
     const art = box(ch.querySelector('.art')!);
     const photo = box(ch.querySelector('.photo')!);
     const cx = art.x + art.width / 2;
+    const after = cardsAfter(ch);
     // beside the photo: wrap the side facing the drawing; stacked (phone): alternate
     const wrapSide =
       cx < photo.x ? 'left' : cx > photo.x + photo.width ? 'right' : i % 2 ? 'right' : 'left';
@@ -90,10 +103,11 @@ async function build(
       wrapSide,
       connector: STYLES[i]!,
       details: [...ch.querySelectorAll('.float')].map(box),
+      ...(after ? { after } : {}),
     };
   });
   const knot = box(story.querySelector('.knot')!);
-  const cue = box(story.querySelector('.cue')!);
+  const cue = box(story.querySelector('.cue span')!);
 
   const pageBox = (el: Element) => {
     const r = el.getBoundingClientRect();
@@ -148,15 +162,17 @@ async function build(
     width: origin.width,
     yarnStart: {
       x: hero.x + hero.width * Number(d.yarnX),
-      y: hero.y + hero.height * Number(d.yarnY),
+      y: strandY,
     },
     yarnDirection: { x: Number(d.yarnDx), y: Number(d.yarnDy) },
+    drawings: chapters.map((c) => DRAWINGS.get(c.id)!),
     chapters,
     end: { x: knot.x, y: knot.y },
     photoGap: 10,
     cornerRadius: phone ? 16 : 20,
     decorationSize: phone ? 64 : 104,
     edgeMargin: phone ? 8 : 24,
+    laneGap: phone ? 14 : 34,
     startClear: cue,
   });
   if (!(await step(stale))) return null;
@@ -190,20 +206,15 @@ async function build(
   // one parse for every piece is much cheaper than a few hundred appends
   line.innerHTML = pieces.map((p) => `<path d="${p.d}" visibility="hidden"/>`).join('');
   const els = [...line.children] as SVGPathElement[];
+  // the line leaves the photo in the yarn's own blue and turns to ink on the way to the first drawing
+  svg.innerHTML = `<defs><linearGradient id="yarn-ink" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${strandY}" y2="${strandY + vh * 0.55}"><stop stop-color="#41578f"/><stop offset="1" stop-color="#2a2925"/></linearGradient></defs>`;
+  pieces.forEach((p, i) => {
+    if (p.startLength < vh * 0.9) els[i]!.setAttribute('stroke', 'url(#yarn-ink)');
+  });
   svg.append(line);
-  const tip = document.createElementNS(NS, 'g');
-  tip.setAttribute('class', 'tip');
-  tip.setAttribute('visibility', 'hidden');
-  const halo = document.createElementNS(NS, 'circle');
-  halo.setAttribute('r', phone ? '6.4' : '7');
-  halo.setAttribute('fill', '#fffdf9');
-  halo.setAttribute('stroke', 'rgb(42 41 37 / 0.28)');
-  halo.setAttribute('stroke-width', '0.8');
-  const dot = document.createElementNS(NS, 'circle');
-  dot.setAttribute('r', phone ? '4.4' : '4.9');
-  dot.setAttribute('fill', TIP);
-  tip.append(halo, dot);
-  svg.append(tip);
+  const tip = document.createElement('i');
+  tip.className = 'bead-tip';
+  tip.style.visibility = 'hidden';
 
   const apply = (i: number, s: PieceState): void => {
     const e = els[i]!;
@@ -221,14 +232,15 @@ async function build(
 
   return {
     svg,
+    tip,
     render(y) {
       const L = map.lengthAt(y);
       reveal.update(L, apply);
       const p = pointAtLength(poly, L);
-      tip.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)})`);
+      tip.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0)`;
       if (tipShown !== L > 0) {
         tipShown = L > 0;
-        tip.setAttribute('visibility', tipShown ? 'visible' : 'hidden');
+        tip.style.visibility = tipShown ? 'visible' : 'hidden';
       }
       if (reduced) return;
 
@@ -260,6 +272,7 @@ async function build(
     },
     remove() {
       svg.remove();
+      tip.remove();
       for (const { frame, img } of photos) {
         frame.el.style.transform = '';
         img.el.style.transform = '';
@@ -319,7 +332,7 @@ export function startStory(): void {
     if (!next) return;
     scene?.remove();
     scene = next;
-    story.prepend(next.svg);
+    story.prepend(next.svg, next.tip);
     next.render(scrollY);
     performance.measure('story-step', 'story-step-start');
     performance.measure('story-build', 'story-build-start');

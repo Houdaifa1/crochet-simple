@@ -1,44 +1,60 @@
 ---
+import PatternCard from '../components/PatternCard.astro';
+import SearchBox from '../components/SearchBox.astro';
+import { LOST_PICKS } from '../data/home';
 import Base from '../layouts/Base.astro';
+import { categories, patterns } from '../lib/content';
+import { pick } from '../lib/picks';
+
+const [all, cats] = await Promise.all([patterns(), categories()]);
+const names = new Map(cats.map((c) => [c.category.id, c.category.data.name]));
+const start = pick(all, { picks: LOST_PICKS, count: 4, free: true });
 ---
 
 <Base
-  title="Page not found | Crochet Simplified"
-  description="This page could not be found."
-  current="home"
+  title="Page Not Found | Crochet Simplified"
+  description="This page is not here. Search the patterns or start with one of these free ones."
+  current="none"
+  noindex
 >
-  <section class="missing">
-    <h1>
-      This thread <em>ends here.</em>
+  <section class="section first missing">
+    <h1 class="big">
+      We dropped <em>a stitch.</em>
     </h1>
-    <p>The page you are looking for has moved or does not exist.</p>
-    <a class="button" href="/">
-      Back to the homepage
-    </a>
+    <p class="lead">This page is not here. Search, or start with one of these free patterns.</p>
+    <SearchBox placeholder="Search patterns" />
+  </section>
+  <section class="section start" aria-labelledby="h-start">
+    <h2 class="visually-hidden" id="h-start">
+      Free patterns
+    </h2>
+    <div class="grid four">
+      {start.map((p) => (
+        <PatternCard
+          pattern={p}
+          category={names.get(p.data.category.id) ?? ''}
+          headingLevel={3}
+          imageSizes="(min-width: 1320px) 290px, (min-width: 900px) 22vw, (min-width: 600px) 24vw, 46vw"
+        />
+      ))}
+    </div>
+    <p class="all">
+      <a class="button quiet" href="/patterns/">
+        See all patterns
+      </a>
+    </p>
   </section>
 </Base>
 
 <style>
-  .missing {
-    min-height: 62svh;
-    padding: 12svh var(--gutter) 0;
+  .start {
+    padding-top: 30px;
+  }
+  .all {
+    margin: 26px 0 0;
     text-align: center;
   }
-  h1 {
-    margin: 0 auto 16px;
-    max-width: 12ch;
-    font-size: clamp(42px, 10vw, 80px);
-    line-height: 1;
-    letter-spacing: -0.035em;
-    font-variation-settings: 'opsz' 144;
-  }
-  em {
-    font-style: italic;
-    color: var(--blue);
-  }
-  p {
-    margin: 0 auto 28px;
-    max-width: 34ch;
-    color: var(--muted);
+  .all .button {
+    text-decoration: none;
   }
 </style>

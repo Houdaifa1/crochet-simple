@@ -1,23 +1,61 @@
 ---
 import { Picture } from 'astro:assets';
-import { sharpCapped } from '../lib/sizes';
+import Chips from '../components/Chips.astro';
+import GuideCard from '../components/GuideCard.astro';
+import PatternCard from '../components/PatternCard.astro';
+import SearchBox from '../components/SearchBox.astro';
+import SectionHead from '../components/SectionHead.astro';
+import { ETSY, FIRST_CATEGORIES, GUIDES, HERO, STOPS } from '../data/home';
 import Base from '../layouts/Base.astro';
-import { HERO, PRODUCTS } from '../data/story.ts';
-import { homepage, settings } from '../lib/content';
+import { allCard, cardLook } from '../lib/cards';
+import { articles, categories, homepage, patterns, settings, totals } from '../lib/content';
+import { pick } from '../lib/picks';
+import { sharpCapped } from '../lib/sizes';
 
-// the admin's words, with the original wording wherever a field is empty
+// the admin's words, with the site's own wherever a field is empty
 const h = await homepage();
-const words = (h.headline ?? 'Every piece begins with').split(/\s+/).filter(Boolean);
-const accent = (h.headlineAccent ?? 'one thread.').split(/\s+/).filter(Boolean);
-const products = PRODUCTS.map((p, i) => {
-  const own = h.products[i];
+const [all, cats, posts, { count, free }] = await Promise.all([
+  patterns(),
+  categories(),
+  articles(),
+  totals(),
+]);
+const names = new Map(cats.map((c) => [c.category.id, c.category.data.name]));
+const nameOf = (p: (typeof all)[number]) => names.get(p.data.category.id) ?? '';
+const freeHref = free > 0 && free < count ? '/patterns/free/' : '/patterns/';
+
+// a pattern is shown once on the page; the close-ups beside the drawings may repeat one
+const used = new Set<string>();
+const stops = STOPS.map((stop) => {
+  const own = cats.find((c) => c.category.id === stop.category);
   return {
-    ...p,
-    name: own?.name ?? p.name,
-    description: own?.description ?? p.description,
-    tags: own?.tags ?? p.tags,
-    alt: own?.alt ?? p.alt,
+    ...stop,
+    href: own?.category.path ?? '/patterns/',
+    button: own ? stop.button.replace('{count}', String(own.patterns.length)) : 'See all patterns',
+    floats: stop.floats.map((id) => all.find((p) => p.id === id)).filter((p) => p !== undefined),
+    cards: pick(all, {
+      picks: stop.shelf.picks,
+      count: 4,
+      free: true,
+      category: stop.category,
+      used,
+    }),
   };
+});
+const etsy = pick(all, { picks: ETSY.picks, count: 4, free: false, used });
+const rank = (id: string) => FIRST_CATEGORIES.indexOf(id) + 1 || FIRST_CATEGORIES.length + 1;
+const chips = await Promise.all(
+  [...cats]
+    .sort((a, b) => rank(a.category.id) - rank(b.category.id))
+    .map(async (c) => ({
+      category: c.category,
+      count: c.patterns.length,
+      look: await cardLook(c.category, c.patterns),
+    })),
+);
+const guides = GUIDES.flatMap((g) => {
+  const article = posts.find((a) => a.id === g.slug);
+  return article ? [{ ...g, article }] : [];
 });
 const site = Astro.site;
 // the brand's own profiles tell search engines which accounts belong to this site
@@ -53,141 +91,207 @@ const jsonLd = site
       },
     ]
   : [];
+const heroSizes = sharpCapped('(min-width: 900px) 560px, calc(100vw - 48px)');
 const photoSizes = sharpCapped(
-  '(min-width: 1320px) 588px, (min-width: 900px) 45vw, calc(100vw - 72px)',
+  '(min-width: 1320px) 600px, (min-width: 900px) 46vw, calc(100vw - 72px)',
 );
-const detailSizes = '(min-width: 900px) 170px, 110px';
+const cardSizes =
+  '(min-width: 1320px) 290px, (min-width: 900px) 22vw, (min-width: 600px) 24vw, 46vw';
+const floatSizes = '(min-width: 900px) 160px, 96px';
 ---
 
-<Base
-  title={h.seoTitle ?? 'Crochet Simplified | Crochet patterns and tutorials'}
-  description={
-    h.seoDescription ??
-    'Follow one thread as it becomes seven crochet designs, then find clear crochet patterns, tutorials and notes from the studio.'
-  }
-  current="home"
-  jsonLd={jsonLd}
->
+<Base title={h.seoTitle!} description={h.seoDescription!} current="home" jsonLd={jsonLd}>
+  {/* two flat colours fade over each other; the soft glows sit still above them */}
   <div class="tint" aria-hidden="true"></div>
+  <div class="tint over" aria-hidden="true"></div>
+  <div class="tint orbs" aria-hidden="true"></div>
   <div class="story">
     <section class="hero" aria-labelledby="hero-title" data-tint="var(--paper)">
       <div class="hero-text">
         <h1 id="hero-title">
-          {words.map((w, i) => (
-            <span class="w" style={`--d:${0.05 + i * 0.07}s`}>
-              {w}{' '}
-            </span>
-          ))}
-          <em>
-            {accent.map((w, i) => (
-              <span class="w" style={`--d:${0.05 + (words.length + i) * 0.07 + 0.05}s`}>
-                {w}
-                {i < accent.length - 1 ? ' ' : ''}
-              </span>
-            ))}
-          </em>
+          <span class="kick">Free crochet patterns</span>
+          {h.headline ?? 'Every piece begins with'} <em>{h.headlineAccent ?? 'one thread.'}</em>
         </h1>
+        <p class="hero-lede">
+          {free} patterns with a free printable PDF. Toys, flowers, collars, hats and cardigans.
+        </p>
+        <div class="hero-act">
+          <a class="button" href={freeHref}>
+            Get a free pattern
+          </a>
+          {etsy.length > 0 && (
+            <a class="button quiet" href="#buy">
+              Shop on Etsy
+            </a>
+          )}
+        </div>
       </div>
       <figure
         class="hero-photo"
-        data-yarn-x={HERO.yarnEnd.x / HERO.photo.width}
-        data-yarn-y={HERO.yarnEnd.y / HERO.photo.height}
+        data-yarn-x={HERO.yarnEnd.x}
+        data-yarn-y={HERO.yarnEnd.y}
         data-yarn-dx={HERO.yarnDirection.x}
         data-yarn-dy={HERO.yarnDirection.y}
       >
         <Picture
           src={HERO.photo}
           alt={HERO.alt}
-          formats={['avif', 'webp']}
-          fallbackFormat="jpg"
-          widths={[400, 640, 900, 1254]}
-          sizes={sharpCapped('(min-width: 900px) 560px, calc(100vw - 48px)')}
+          formats={['avif']}
+          fallbackFormat="webp"
+          widths={[400, 560, 720, 900, 1254]}
+          sizes={heroSizes}
+          quality={52}
           loading="eager"
           decoding="auto"
           fetchpriority="high"
+          style={`background-color:${HERO.colour}`}
         />
       </figure>
-      <p class="cue">
-        <span class="cue-thread" aria-hidden="true">
-          <svg viewBox="0 0 22 44">
-            <path d="M11 3 C 2 13, 20 25, 11 41"></path>
-          </svg>
-          <i class="bead"></i>
-        </span>
-        <span>{h.cue ?? 'Scroll to follow the thread'}</span>
-      </p>
     </section>
+    <p class="cue">
+      <span>{h.cue}</span>
+    </p>
 
-    {products.map((p, i) => (
-      <section
-        class:list={['chapter', { flip: i % 2 === 1 }]}
-        data-id={p.id}
-        data-tint={p.tint}
-        aria-labelledby={`name-${p.id}`}
-      >
-        <div class="art" aria-hidden="true" />
-        <div class="stage">
-          {p.details.map((d, k) => (
-            <figure class={`float f${k + 1}`} aria-hidden="true">
-              <Picture
-                src={d}
-                alt=""
-                formats={['avif', 'webp']}
-                fallbackFormat="jpg"
-                widths={[160, 240, 360]}
-                sizes={detailSizes}
-                loading="lazy"
-                decoding="async"
+    {stops.map((stop, i) => (
+      <>
+        <section
+          class:list={['chapter', { flip: i % 2 === 1 }]}
+          data-id={stop.id}
+          data-tint={stop.tint}
+          aria-labelledby={`name-${stop.id}`}
+        >
+          <div class="art" aria-hidden="true" />
+          <div class="stage">
+            {stop.floats.map((p, k) => (
+              <a class={`float f${k + 1}`} href={`/patterns/${p.id}/`} data-ahead>
+                <Picture
+                  src={p.data.cover}
+                  alt={p.data.title}
+                  formats={['avif']}
+                  fallbackFormat="webp"
+                  widths={[192, 288, 384]}
+                  sizes={floatSizes}
+                  loading="lazy"
+                  decoding="async"
+                />
+              </a>
+            ))}
+            {/* the button below says where this goes; the photo is only a bigger place to tap */}
+            <a class="go" href={stop.href} tabindex="-1" aria-hidden="true">
+              <figure class="photo">
+                <Picture
+                  src={stop.photo}
+                  alt={stop.alt}
+                  formats={['avif']}
+                  fallbackFormat="webp"
+                  widths={[480, 720, 960, 1280]}
+                  sizes={photoSizes}
+                  loading="lazy"
+                  decoding="async"
+                />
+              </figure>
+            </a>
+          </div>
+          <div class="meta">
+            <span class="index" aria-hidden="true">
+              {String(i + 1).padStart(2, '0')}
+            </span>
+            <h2 class="name" id={`name-${stop.id}`}>
+              {stop.name}
+            </h2>
+            <p class="desc">{stop.text}</p>
+            <p class="act">
+              <a class="button" href={stop.href}>
+                {stop.button}
+              </a>
+            </p>
+          </div>
+        </section>
+        {stop.cards.length > 1 && (
+          <section class="band beside" aria-labelledby={`h-${stop.shelf.id}`}>
+            <div class="inner">
+              <SectionHead
+                id={`h-${stop.shelf.id}`}
+                title={stop.shelf.title}
+                accent={stop.shelf.accent}
               />
-            </figure>
-          ))}
-          <figure class="photo">
-            <Picture
-              src={p.photo}
-              alt={p.alt}
-              formats={['avif', 'webp']}
-              fallbackFormat="jpg"
-              widths={[480, 720, 960, 1280, 1672]}
-              sizes={photoSizes}
-              loading="lazy"
-              decoding="async"
-            />
-          </figure>
-        </div>
-        <div class="meta">
-          <span class="index" aria-hidden="true">
-            {String(i + 1).padStart(2, '0')}
-          </span>
-          <h2 class="name" id={`name-${p.id}`}>
-            {p.name}
-          </h2>
-          <p class="desc">{p.description}</p>
-          {p.tags.length > 0 && (
-            <ul class="tags" aria-label="Details">
-              {p.tags.map((t) => (
-                <li>{t}</li>
-              ))}
-            </ul>
-          )}
+              <div class="grid four">
+                {stop.cards.map((p) => (
+                  <PatternCard
+                    pattern={p}
+                    category={nameOf(p)}
+                    headingLevel={3}
+                    imageSizes={cardSizes}
+                  />
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+      </>
+    ))}
+
+    {etsy.length > 0 && (
+      <section class="band buy" id="buy" aria-labelledby="h-buy" data-tint={ETSY.tint}>
+        <div class="inner">
+          <SectionHead
+            id="h-buy"
+            title={ETSY.title}
+            accent={ETSY.accent}
+            text={ETSY.text}
+            link={{ href: '/patterns/', label: 'Browse all patterns' }}
+          />
+          <div class="grid four">
+            {etsy.map((p) => (
+              <PatternCard
+                pattern={p}
+                category={nameOf(p)}
+                headingLevel={3}
+                imageSizes={cardSizes}
+              />
+            ))}
+          </div>
         </div>
       </section>
-    ))}
+    )}
+
+    {chips.length > 1 && (
+      <section class="band cats" aria-labelledby="h-cats" data-tint="var(--paper)">
+        <div class="inner">
+          <SectionHead id="h-cats" title="What do you want" accent="to make?" />
+          <SearchBox placeholder="Search: cat, collar, cardigan" />
+          <Chips items={chips} all={allCard} total={count} current="none" home />
+        </div>
+      </section>
+    )}
+
+    {guides.length > 0 && (
+      <section class="band" aria-labelledby="h-new" data-tint="var(--paper)">
+        <div class="inner">
+          <SectionHead
+            id="h-new"
+            title="New to crochet?"
+            accent="Start here"
+            link={{ href: '/journal/', label: 'Read the journal' }}
+          />
+          <div class="grid three">
+            {guides.map((g) => (
+              <GuideCard guide={g} article={g.article} />
+            ))}
+          </div>
+        </div>
+      </section>
+    )}
 
     <section class="ending" aria-labelledby="ending-title" data-tint="var(--paper)">
       <div class="knot" aria-hidden="true"></div>
-      <p class="eyebrow">{h.endingEyebrow ?? 'Crochet Simplified'}</p>
       <h2 id="ending-title">
         {h.endingTitle ?? 'One thread.'} <em>{h.endingAccent ?? 'Endless things to make.'}</em>
       </h2>
-      <p class="lede">
-        {h.endingText ?? 'Clear patterns, step by step tutorials and notes from the studio.'}
-      </p>
+      <p class="lede">{h.endingText}</p>
       <div class="actions">
         <a class="button" href="/patterns/">
-          {h.primaryButton ?? 'Browse patterns'}
-        </a>
-        <a class="button quiet" href="/journal/">
-          {h.secondaryButton ?? 'Read the journal'}
+          {h.primaryButton}
         </a>
       </div>
     </section>
@@ -195,12 +299,23 @@ const detailSizes = '(min-width: 900px) 170px, 110px';
 </Base>
 
 <script>
-  // each part of the story sets the page colour when it crosses the middle of the screen
-  const tint = document.querySelector<HTMLElement>('.tint')!;
+  // each part of the page brings its colour when it crosses the middle of the screen. The new colour
+  // is put on the layer that is hidden, then only the top layer's opacity moves, so nothing repaints
+  const [under, over] = document.querySelectorAll<HTMLElement>('.tint:not(.orbs)');
+  const edge = document.querySelector<HTMLElement>('.edge');
+  let top = false;
+  let now = '';
   const seen = new IntersectionObserver(
     (entries) => {
-      for (const e of entries)
-        if (e.isIntersecting) tint.style.backgroundColor = (e.target as HTMLElement).dataset.tint!;
+      for (const e of entries) {
+        const colour = (e.target as HTMLElement).dataset['tint']!;
+        if (!e.isIntersecting || colour === now) continue;
+        now = colour;
+        (top ? under : over)!.style.backgroundColor = colour;
+        top = !top;
+        over!.style.opacity = top ? '1' : '0';
+        edge?.style.setProperty('--edge-paper', colour);
+      }
     },
     { rootMargin: '-50% 0px -50% 0px' },
   );
@@ -213,20 +328,31 @@ const detailSizes = '(min-width: 900px) 170px, 110px';
 </script>
 
 <style>
-  /* below the paper grain */
   .tint {
     position: fixed;
     inset: 0;
     z-index: -2;
     background: var(--paper);
-    transition: background-color 0.9s var(--ease-out);
     /* its own layer, so a colour change never repaints the page or the yarn */
     transform: translateZ(0);
     contain: strict;
   }
+  .over {
+    opacity: 0;
+    transition: opacity 0.7s linear;
+    will-change: opacity;
+  }
+  .orbs {
+    background: var(--orbs);
+  }
   @media (prefers-reduced-motion: reduce) {
-    .tint {
+    .over {
       transition: none;
+    }
+  }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .orbs {
+      display: none;
     }
   }
   .story {
@@ -240,6 +366,34 @@ const detailSizes = '(min-width: 900px) 170px, 110px';
     z-index: 3;
     pointer-events: none;
     overflow: visible;
+    contain: layout style;
+  }
+  /* the bead moves as its own small layer, so the line behind it is never drawn again for it */
+  .story :global(.bead-tip) {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 3;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+    will-change: transform;
+  }
+  .story :global(.bead-tip)::before {
+    content: '';
+    position: absolute;
+    left: -7px;
+    top: -7px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: radial-gradient(
+      circle,
+      var(--pink) 0 4.6px,
+      #fffdf9 5.1px 6.4px,
+      rgb(42 41 37 / 0.28) 6.7px,
+      transparent 7px
+    );
   }
 
   .hero {
@@ -248,136 +402,71 @@ const detailSizes = '(min-width: 900px) 170px, 110px';
     padding: 12px var(--gutter) 0;
   }
   h1 {
-    margin: 22px 0 0;
-    font-size: clamp(44px, 12.4vw, 104px);
+    margin: 10px 0 0;
+    font-size: clamp(42px, 11.8vw, 104px);
     line-height: 0.96;
     letter-spacing: -0.035em;
     font-variation-settings: 'opsz' 144;
     text-wrap: balance;
   }
-  h1 em {
+  h1 em,
+  .ending em {
     font-style: italic;
     color: var(--blue);
   }
-  .w {
-    display: inline-block;
-    opacity: 0;
-    transform: translateY(0.35em);
-    animation: rise 0.8s var(--ease-out) var(--d) forwards;
-    white-space: pre;
+  .hero-lede {
+    margin: 14px 0 0;
+    max-width: 36ch;
+    line-height: 1.5;
+    color: var(--muted);
+    text-wrap: pretty;
+  }
+  .hero-act {
+    display: flex;
+    gap: 12px;
+    max-width: 420px;
+    margin-top: 18px;
+  }
+  .hero-act .button {
+    flex: 1 1 auto;
+    padding-inline: 14px;
+    white-space: nowrap;
+    text-decoration: none;
   }
   .hero-photo {
-    margin: 28px 0 0;
+    margin: 24px 0 0;
     border-radius: 16px;
     overflow: hidden;
-    background: #d9cbb6;
     box-shadow: 0 22px 44px -24px rgb(42 41 37 / 0.5);
   }
+  /* the crop always keeps the loose strand at the edge; the drawn line works out where it ends */
   .hero-photo :global(img) {
     width: 100%;
-    aspect-ratio: 1;
+    aspect-ratio: 5 / 4;
     object-fit: cover;
+    object-position: 50% 80%;
   }
-
   .cue {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 16px 0 0;
-    color: var(--muted);
-    font: 500 13px/1.4 var(--sans);
-    transition:
-      opacity 0.45s,
-      transform 0.45s;
-  }
-  .cue > * {
-    opacity: 0;
-    transform: translateY(12px);
-    animation: rise 0.8s var(--ease-out) 0.75s forwards;
-  }
-  :global(.scrolled) .cue {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  .cue-thread {
     position: relative;
-    flex: none;
-    width: 22px;
-    height: 44px;
-  }
-  .cue svg {
-    display: block;
-    width: 22px;
-    height: 44px;
-    overflow: visible;
-  }
-  .cue path {
-    fill: none;
-    stroke: rgb(42 41 37 / 0.3);
-    stroke-width: 1.5;
-    stroke-linecap: round;
-  }
-  .bead {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--pink);
-    box-shadow: 0 0 0 1.5px var(--sheet);
-    offset-path: path('M11 3 C 2 13, 20 25, 11 41');
-    offset-anchor: center;
-    offset-rotate: 0deg;
-    animation: bead 2s cubic-bezier(0.55, 0, 0.35, 1) infinite;
-  }
-  @keyframes bead {
-    0% {
-      offset-distance: 0%;
-      opacity: 0;
-    }
-    15% {
-      opacity: 1;
-    }
-    75% {
-      offset-distance: 100%;
-      opacity: 1;
-    }
-    100% {
-      offset-distance: 100%;
-      opacity: 0;
-    }
-  }
-  @keyframes rise {
-    to {
-      opacity: 1;
-      transform: none;
-    }
+    z-index: 2;
+    display: flex;
+    margin: 0;
+    padding: 18px var(--gutter) 0;
+    color: var(--blue);
+    font: 600 15px/1.4 var(--sans);
   }
 
   .chapter {
     position: relative;
     z-index: 2;
-    padding: 22svh var(--gutter) 0;
-  }
-  .hero + .chapter {
-    padding-top: 12svh;
-  }
-  .art {
-    height: 40svh;
-  }
-  .stage {
-    position: relative;
-    margin: 52px 12px 0;
+    padding: 88px var(--gutter) 0;
   }
   .photo {
     position: relative;
     z-index: 2;
     margin: 0;
-    border-radius: 16px;
     overflow: hidden;
     background: #e6dccd;
-    box-shadow: 0 22px 44px -24px rgb(42 41 37 / 0.5);
     transform-origin: 50% 60%;
     will-change: transform;
   }
@@ -385,15 +474,19 @@ const detailSizes = '(min-width: 900px) 170px, 110px';
     width: 100%;
     will-change: transform;
   }
+  .go {
+    display: block;
+  }
+  .stage {
+    position: relative;
+  }
   .float {
     position: absolute;
-    z-index: 1;
-    margin: 0;
+    z-index: 3;
     padding: 5px;
     border-radius: 12px;
     background: #fff;
     box-shadow: 0 14px 30px -16px rgb(42 41 37 / 0.45);
-    transition: opacity 0.5s;
   }
   .float :global(img) {
     width: 100%;
@@ -420,17 +513,8 @@ const detailSizes = '(min-width: 900px) 170px, 110px';
     right: auto;
     left: -9%;
   }
-  :global(html.js) .story:not(.ready) .float,
-  :global(html.js) .story:not(.ready) .meta > * {
-    opacity: 0;
-  }
-  :global(html.js) .story:not(.ready) .photo {
-    transform: scale(0.88);
-  }
-  .story.measuring .photo,
-  .story.measuring .photo :global(img),
-  .story.measuring .float,
-  .story.measuring .meta > * {
+  .story.measuring :is(.photo, .float, .meta > *),
+  .story.measuring .photo :global(img) {
     transform: none !important;
   }
 
@@ -459,39 +543,37 @@ const detailSizes = '(min-width: 900px) 170px, 110px';
     color: var(--muted);
     text-wrap: pretty;
   }
-  .tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 8px;
-    margin: 12px 0 0;
-    padding: 0;
-    list-style: none;
+  .act {
+    margin: 16px 0 0;
   }
-  .tags li {
-    font: 500 14px/1.4 var(--sans);
-    color: var(--muted);
+
+  .band {
+    position: relative;
+    z-index: 4;
+    padding-top: 48px;
   }
-  /* the dot ends a line rather than starting the next one */
-  .tags li:not(:last-child)::after {
-    content: '·';
-    margin-left: 8px;
+  .inner {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 0 var(--gutter);
+  }
+  .cats :global(.search) {
+    max-width: 560px;
+  }
+  .cats :global(.filters) {
+    margin-top: 8px;
   }
 
   .ending {
     position: relative;
     z-index: 2;
-    padding: 26svh var(--gutter) 88px;
+    padding: 100px var(--gutter) 72px;
     text-align: center;
   }
   .knot {
     width: 1px;
     height: 1px;
     margin: 0 auto 40px;
-  }
-  .eyebrow {
-    margin: 0;
-    font: 600 15px/1.3 var(--sans);
-    color: var(--blue);
   }
   .ending h2 {
     margin: 12px auto 16px;
@@ -502,10 +584,6 @@ const detailSizes = '(min-width: 900px) 170px, 110px';
     font-variation-settings: 'opsz' 144;
     text-wrap: balance;
   }
-  .ending em {
-    font-style: italic;
-    color: var(--blue);
-  }
   .lede {
     margin: 0 auto;
     max-width: 34ch;
@@ -515,45 +593,98 @@ const detailSizes = '(min-width: 900px) 170px, 110px';
   }
   .actions {
     display: flex;
-    flex-wrap: wrap;
     justify-content: center;
-    align-items: center;
-    gap: 12px 20px;
     margin-top: 26px;
+  }
+
+  /* phones: the photo and its words first, then the drawing, then the cards */
+  @media (max-width: 899px) {
+    .chapter {
+      display: flex;
+      flex-direction: column;
+    }
+    .band + .chapter {
+      padding-top: clamp(76px, 11svh, 104px);
+    }
+    .stage {
+      order: 1;
+      margin: 32px 12px 0;
+    }
+    .meta {
+      order: 2;
+    }
+    .art {
+      order: 3;
+      height: 40svh;
+      margin-top: 56px;
+    }
+    .inner {
+      display: flex;
+      flex-direction: column;
+    }
+    .beside {
+      padding-top: 84px;
+    }
+    .buy {
+      padding-top: 64px;
+    }
+    .three {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+  }
+  @media (max-width: 899px) and (max-height: 500px) {
+    .hero-photo {
+      max-width: 420px;
+      margin-inline: auto;
+    }
   }
 
   @media (min-width: 900px) {
     .hero {
       display: grid;
       grid-template-columns: 5fr 6fr;
-      grid-template-rows: 1fr auto 1fr;
       column-gap: 64px;
+      align-items: center;
       max-width: 1320px;
-      min-height: calc(100svh - 170px);
+      min-height: calc(100svh - 200px);
       margin: 0 auto;
     }
-    .hero-text {
-      grid-row: 1 / span 2;
-      align-self: end;
-    }
     h1 {
-      font-size: clamp(64px, 6.6vw, 104px);
+      font-size: clamp(60px, 6.2vw, 96px);
+    }
+    .kick {
+      margin-bottom: 16px;
+      font-size: 17px;
+    }
+    .hero-lede {
+      margin-top: 22px;
+      font-size: 19px;
+    }
+    .hero-act {
+      max-width: none;
+      margin-top: 26px;
+    }
+    .hero-act .button {
+      flex: none;
+      padding-inline: 24px;
     }
     .hero-photo {
-      grid-column: 2;
-      grid-row: 1 / span 3;
-      align-self: center;
       justify-self: end;
       width: 100%;
       max-width: 560px;
       margin: 0;
       border-radius: 20px;
     }
+    .hero-photo :global(img) {
+      aspect-ratio: 1;
+      object-position: 50% 85%;
+    }
     .cue {
-      grid-column: 1;
-      grid-row: 3;
-      align-self: start;
-      margin-top: 28px;
+      justify-content: flex-end;
+      max-width: 1320px;
+      margin: 0 auto;
+      padding-top: 0;
     }
     .chapter {
       display: grid;
@@ -562,29 +693,27 @@ const detailSizes = '(min-width: 900px) 170px, 110px';
       column-gap: 32px;
       max-width: 1320px;
       margin: 0 auto;
-      padding-top: 20svh;
+      padding-top: 40px;
     }
-    .hero + .chapter {
-      padding-top: 0;
+    .band + .chapter {
+      padding-top: 120px;
     }
-    /* first drawing sits under the yarn photo, then sides alternate */
     .art {
       grid-column: 8 / span 5;
       grid-row: 1 / span 2;
+      align-self: start;
       height: 46svh;
     }
     .stage,
     .meta {
       grid-column: 1 / span 6;
-      margin-left: 0;
-      margin-right: 0;
     }
     .stage {
       grid-row: 1;
-      margin-top: 0;
     }
     .meta {
       grid-row: 2;
+      margin-inline: 0;
     }
     .flip .art {
       grid-column: 1 / span 5;
@@ -619,24 +748,25 @@ const detailSizes = '(min-width: 900px) 170px, 110px';
       left: auto;
       right: -10%;
     }
-    .photo {
-      border-radius: 20px;
-    }
     .name {
       font-size: 40px;
     }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .w,
-    .cue > * {
-      animation: none;
-      opacity: 1;
-      transform: none;
+    .band {
+      padding-top: 104px;
     }
-    .bead {
-      animation: none;
-      offset-distance: 60%;
+    .beside {
+      padding-top: 96px;
+    }
+    .three {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .ending {
+      padding-top: 200px;
+    }
+  }
+  @media (min-width: 900px) and (max-height: 549px) {
+    .art {
+      height: min(46svh, max(calc(42svh - 40px), calc(166svh - 660px)));
     }
   }
 </style>

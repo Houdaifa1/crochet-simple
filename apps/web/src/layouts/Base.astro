@@ -10,7 +10,7 @@ import fontUrl from '../assets/fonts/fraunces.woff2?url';
 import italicUrl from '../assets/fonts/fraunces-italic.woff2?url';
 import { absolute, settings } from '../lib/content';
 import { shareTitle } from '../lib/seo';
-import heroPhoto from '../assets/story/00-yarn-hero.png';
+import heroPhoto from '../assets/home/yarn-hero.png';
 
 interface Props {
   title: string;
@@ -165,8 +165,8 @@ const ld = (o: object) => JSON.stringify(o).replace(/</g, '\\u003c');
         </svg>
       </a>
     </header>
-    {/* the page fades out just above the menu on phones; the homepage drawing stays whole */}
-    {current !== 'home' && <div class="edge" aria-hidden="true" />}
+    {/* the page fades out just above the menu on phones */}
+    <div class="edge" aria-hidden="true"></div>
     <Dock current={current} />
     <main id="main">
       <slot />
@@ -194,7 +194,9 @@ const ld = (o: object) => JSON.stringify(o).replace(/</g, '\\u003c');
         const back = JSON.parse(sessionStorage.getItem('tab-restore') || 'null');
         sessionStorage.removeItem('tab-restore');
         const row = document.getElementById('patterns');
-        if (back && back.url === location.pathname + location.search)
+        if (back && back.url === location.pathname + location.search) {
+          // a list that had shown more than its first patterns brings them back as well
+          document.documentElement.dataset.back = '';
           scrollTo({
             top:
               typeof back.row === 'number' && row
@@ -202,7 +204,7 @@ const ld = (o: object) => JSON.stringify(o).replace(/</g, '\\u003c');
                 : back.y,
             behavior: 'instant',
           });
-        else if (location.hash === '#patterns')
+        } else if (location.hash === '#patterns')
           document
             .getElementById('patterns')
             ?.scrollIntoView({ block: 'start', behavior: 'instant' });
@@ -210,37 +212,8 @@ const ld = (o: object) => JSON.stringify(o).replace(/</g, '\\u003c');
     </script>
     <span id="page-end" hidden></span>
     <script>
-      // Safari starts a picture only when it is almost on screen; once the page is up, start them
-      // about a screen and a half ahead, and whole sliding rows as soon as the row comes near
-      const net = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-      const ahead = () => {
-        const near = new IntersectionObserver(
-          (entries) =>
-            entries.forEach((e) => {
-              if (!e.isIntersecting) return;
-              near.unobserve(e.target);
-              const imgs = e.target.matches('img')
-                ? [e.target as HTMLImageElement]
-                : [...e.target.querySelectorAll<HTMLImageElement>('img[loading="lazy"]')];
-              for (const img of imgs) img.loading = 'eager';
-            }),
-          { rootMargin: '150% 0px' },
-        );
-        const watched = new Set<Element>();
-        for (const img of document.querySelectorAll('img[loading="lazy"]')) {
-          const target = img.closest('[data-strip]') ?? img;
-          if (!watched.has(target)) (watched.add(target), near.observe(target));
-        }
-      };
-      if (!net?.saveData) {
-        const idle = () =>
-          'requestIdleCallback' in window
-            ? requestIdleCallback(ahead, { timeout: 1200 })
-            : setTimeout(ahead, 300);
-        if (document.readyState === 'complete') idle();
-        else addEventListener('load', idle, { once: true });
-        document.addEventListener('patterns:swap', ahead);
-      }
+      import { loadPhotosAhead } from '../scripts/photos';
+      loadPhotosAhead();
     </script>
   </body>
 </html>

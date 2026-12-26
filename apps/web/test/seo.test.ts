@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  freeHeading,
   freeRedirects,
   hasItems,
   listTitle,
@@ -100,12 +99,6 @@ describe('page titles', () => {
     expect(listTitle({ name: 'Flowers', seoTitle, allFree: true, freeOnly: false, page: 1 })).toBe(
       'Free Crochet Flower Patterns (PDF) | Crochet Simplified',
     );
-  });
-
-  it('heads free only pages in plain words', () => {
-    expect(freeHeading()).toBe('Free crochet patterns');
-    expect(freeHeading('Baby shoes')).toBe('Free baby shoes crochet patterns');
-    expect(freeHeading('Crochet stitch guides')).toBe('Free crochet stitch guides');
   });
 });
 

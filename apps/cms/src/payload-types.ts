@@ -691,7 +691,7 @@ export interface PayloadMigrationsSelect<T extends boolean = true> {
   createdAt?: T;
 }
 /**
- * The words on the homepage. The yarn drawing, the photos and the order of the seven products are part of the design and stay fixed.
+ * The words at the top, at the end and in search results. The drawings, the photos and the bands of patterns between them are part of the design and stay fixed.
  *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "homepage".

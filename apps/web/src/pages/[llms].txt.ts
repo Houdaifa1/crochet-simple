@@ -24,9 +24,9 @@ export const GET: APIRoute = async ({ site }) => {
     .filter((s) => s.own.length > 0)
     .flatMap(({ category, own }) => [
       '',
-      `## ${category.data.name}`,
+      `## ${category.heading}`,
       '',
-      link(category.data.name, url(`/patterns/category/${category.id}/`)),
+      link(category.heading, url(category.path)),
       ...own.map((p) => link(p.data.title, url(`/patterns/${p.id}/`), p.data.summary)),
     ]);
   const lines = [

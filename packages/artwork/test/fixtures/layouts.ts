@@ -1,4 +1,4 @@
-import { PRODUCT_ORDER } from '../../src/catalog.ts';
+import { DRAWINGS, PRODUCT_ORDER } from '../../src/catalog.ts';
 import type { ConnectorStyle } from '../../src/connectors.ts';
 import type { ChapterLayout, StoryLayout } from '../../src/route.ts';
 import type { ScrollPolicy } from '../../src/scroll-map.ts';
@@ -71,6 +71,7 @@ export function phoneStory(): TestStory {
       width,
       yarnStart: { x: 318, y: 540 },
       yarnDirection: { x: 0.6, y: 0.8 },
+      drawings: DRAWINGS,
       chapters,
       end: { x: width / 2, y: height - 40 },
       photoGap: 12,
@@ -127,6 +128,7 @@ export function desktopStory(): TestStory {
       width,
       yarnStart: { x: 560, y: 690 },
       yarnDirection: { x: 0.7, y: 0.7 },
+      drawings: DRAWINGS,
       chapters,
       end: { x: width / 2, y: height - 60 },
       photoGap: 16,

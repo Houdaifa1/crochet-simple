@@ -54,6 +54,8 @@ const crops = await Promise.all(
     getImage({ src: d.cover, width: 1200, height, fit: 'cover', format: 'webp', quality: 80 }),
   ),
 );
+// the guide of a category that opens this very page has no page of its own to link back to
+const hasCategory = category.path !== path;
 const pin = `/pins/${pattern.id}.jpg`;
 const pageUrl = absolute(path, site);
 const pinUrl = absolute(pin, site);
@@ -103,6 +105,27 @@ const jsonLd = site
         ...(skill ? { educationalLevel: skill } : {}),
         ...(pdf ? { isAccessibleForFree: true } : {}),
       },
+      // a pattern sold on Etsy is a product, once its price is known
+      ...(purchase && d.etsyCard?.price
+        ? [
+            {
+              '@context': 'https://schema.org',
+              '@type': 'Product',
+              name: d.heading ?? d.title,
+              description: d.summary,
+              image: [...crops.map((c) => absolute(c.src, site)), absolute(og.src, site)],
+              category: 'Crochet pattern',
+              brand: { '@type': 'Brand', name: 'Crochet Simplified' },
+              offers: {
+                '@type': 'Offer',
+                price: d.etsyCard.price.amount.toFixed(2),
+                priceCurrency: d.etsyCard.price.currency,
+                availability: 'https://schema.org/InStock',
+                url: d.etsyUrl,
+              },
+            },
+          ]
+        : []),
       ...(d.video && videoThumb
         ? [
             {
@@ -128,13 +151,17 @@ const jsonLd = site
             name: 'Patterns',
             item: absolute('/patterns/', site),
           },
-          {
-            '@type': 'ListItem',
-            position: 2,
-            name: category.data.name,
-            item: absolute(`/patterns/category/${category.id}/`, site),
-          },
-          { '@type': 'ListItem', position: 3, name: d.title, item: pageUrl },
+          ...(hasCategory
+            ? [
+                {
+                  '@type': 'ListItem',
+                  position: 2,
+                  name: category.data.name,
+                  item: absolute(category.path, site),
+                },
+              ]
+            : []),
+          { '@type': 'ListItem', position: hasCategory ? 3 : 2, name: d.title, item: pageUrl },
         ],
       },
     ]
@@ -165,8 +192,12 @@ const thumb = await getImage({
     </span>
     <nav class="crumbs" aria-label="Breadcrumb" data-pagefind-ignore>
       <a href="/patterns/">Patterns</a>
-      <span aria-hidden="true">/</span>
-      <a href={`/patterns/category/${category.id}/`}>{category.data.name}</a>
+      {hasCategory && (
+        <>
+          <span aria-hidden="true">/</span>
+          <a href={category.path}>{category.data.name}</a>
+        </>
+      )}
     </nav>
     <div class:list={['layout', { purchase }]}>
       <header class="p-head">
@@ -189,7 +220,10 @@ const thumb = await getImage({
           </div>
         )}
         {pdf && (
-          <a class="btn head-download" href="#download">
+          <a class="btn head-download" href={`/downloads/${pattern.id}.pdf`} download>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" />
+            </svg>
             {downloadLabel}
           </a>
         )}
@@ -199,11 +233,13 @@ const thumb = await getImage({
             {!pdf && d.etsyUrl && <span class="tag etsy">On Etsy</span>}
             {skill && <span class="tag">{skill}</span>}
             {!purchase &&
-              memberships.map((c) => (
-                <a class="tag" href={`/patterns/category/${c.id}/`}>
-                  {c.data.name}
-                </a>
-              ))}
+              memberships
+                .filter((c) => c.path !== path)
+                .map((c) => (
+                  <a class="tag" href={c.path}>
+                    {c.data.name}
+                  </a>
+                ))}
             {!purchase && (
               <span class="tag">
                 {d.updated ? 'Updated' : 'Published'}

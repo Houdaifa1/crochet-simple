@@ -1,13 +1,47 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { getCollection, getEntry, type CollectionEntry } from 'astro:content';
+import keychainIcon from '../assets/icons/keychain.svg?raw';
+import { FREE_FIRST } from '../data/home';
+import {
+  CATEGORIES,
+  HOME,
+  JOURNAL,
+  KEYCHAINS,
+  MOVED,
+  OLD_CATEGORY_TEXT,
+  PATTERNS,
+  PATTERN_TITLES,
+  THIN,
+} from '../data/words';
 import { categoryIds, relatedTo } from './category-membership';
+import { siteGuides } from './guides';
+import { iconInside, svgUrl } from './icon';
 import { comparePatterns } from './pattern-order';
+import {
+  dropUnavailable,
+  fill,
+  freeLine,
+  inline,
+  linkedPatterns,
+  saysUnavailable,
+  swap,
+  type Totals,
+} from './words';
 
 export type Pattern = CollectionEntry<'patterns'>;
 export type Article = CollectionEntry<'articles'>;
-export type Category = CollectionEntry<'categories'>;
 export type Blocks = Pattern['data']['body'];
+export interface Category {
+  readonly id: string;
+  readonly data: CollectionEntry<'categories'>['data'];
+  // the words people search for, shown as the heading; the name stays short for the menu row
+  readonly heading: string;
+  // where its patterns are listed
+  readonly path: string;
+  // the address of its small icon
+  readonly icon: string | null;
+}
 
 export const SKILL = {
   beginner: 'Beginner',
@@ -33,52 +67,211 @@ function checkSlugs(kind: string, entries: { id: string }[]): void {
 // these names are taken by the list pages
 const RESERVED = new Set(['free', 'page', 'category']);
 
-export async function patterns(): Promise<Pattern[]> {
-  const all = await getCollection('patterns');
+// the build asks for the same lists on every page, so each is put together once; while writing in
+// the dev server they are read again, so a change shows
+const once = <T>(make: () => Promise<T>): (() => Promise<T>) => {
+  let kept: Promise<T> | undefined;
+  return () => (import.meta.env.DEV ? make() : (kept ??= make()));
+};
+
+const isKeychain = (p: Pattern): boolean => KEYCHAINS.match.test(p.data.title);
+
+// where a category's patterns are shown: usually its own page, or the page a thin one was joined to
+const moves = once(async (): Promise<Map<string, { category: string } | { pattern: string }>> => {
+  const [cats, all] = await Promise.all([getCollection('categories'), getCollection('patterns')]);
+  const known = (move: { category: string } | { pattern: string }) =>
+    'category' in move
+      ? cats.some((c) => c.id === move.category)
+      : all.some((p) => p.id === move.pattern);
+  return new Map(
+    Object.entries(MOVED).filter(
+      ([id, move]) =>
+        cats.some((c) => c.id === id) &&
+        known(move) &&
+        all.filter((p) => categoryIds(p).includes(id)).length < THIN,
+    ),
+  );
+});
+
+export const patterns = once(async (): Promise<Pattern[]> => {
+  const [all, cats, moved] = await Promise.all([
+    getCollection('patterns'),
+    getCollection('categories'),
+    moves(),
+  ]);
   checkSlugs('Pattern', all);
   for (const { id } of all) {
     if (RESERVED.has(id))
       throw new Error(`Pattern "${id}": this name is reserved, please choose another`);
   }
-  return all.sort(comparePatterns);
+  const keychains =
+    all.filter(isKeychain).length >= THIN && !cats.some((c) => c.id === KEYCHAINS.id);
+  const place = <T extends { id: string }>(ref: T): T => {
+    const move = moved.get(ref.id);
+    return move && 'category' in move ? { ...ref, id: move.category } : ref;
+  };
+  return all
+    .map((p) => {
+      const words = p.data.pdf && PATTERN_TITLES[p.id];
+      return {
+        ...p,
+        data: {
+          ...p.data,
+          ...(words ? { seoTitle: swap(p.data.seoTitle, words) } : {}),
+          category: place(p.data.category),
+          additionalCategories: [
+            ...p.data.additionalCategories.map(place),
+            ...(keychains && isKeychain(p)
+              ? [{ collection: 'categories' as const, id: KEYCHAINS.id }]
+              : []),
+          ],
+        },
+      };
+    })
+    .sort((a, b) => comparePatterns(a, b, FREE_FIRST));
+});
+
+export const articles = once(async (): Promise<Article[]> => {
+  const [own, all] = await Promise.all([getCollection('articles'), patterns()]);
+  checkSlugs('Article', own);
+  return [...own, ...siteGuides(all, own)].sort(newest);
+});
+
+type Listed = { category: Category; patterns: Pattern[] };
+const totalsOf = (list: Pattern[]): Totals => ({
+  count: list.length,
+  free: list.filter(isFree).length,
+  etsy: list.filter((p) => !isFree(p) && p.data.etsyUrl).length,
+});
+export const totals = async (): Promise<Totals> => totalsOf(await patterns());
+
+const plain = (b: Blocks[number]): string =>
+  b.type === 'paragraph' ? b.content.map((i) => i.text).join('') : '';
+
+// the write-ups without the sentence that says downloads are switched off; the section that only said
+// that becomes a plain answer about what is free on this page
+export function truthful(blocks: Blocks, t: Totals): Blocks {
+  return blocks.flatMap((b, i): Blocks => {
+    const next = blocks[i + 1];
+    if (b.type === 'heading' && next && saysUnavailable(plain(next)))
+      return /\bPDF\b/.test(b.text) ? [{ ...b, text: 'Are these patterns free?' }] : [b];
+    if (b.type !== 'paragraph' || !saysUnavailable(plain(b))) return [b];
+    const rest = b.content
+      .map((c) => ({
+        ...c,
+        text: dropUnavailable(c.text).replace(
+          /\s*Free PDFs (?:are|remain) available on [^.]*\./i,
+          '',
+        ),
+      }))
+      .filter((c) => c.text.trim());
+    return [{ ...b, content: [...rest, { text: `${rest.length ? ' ' : ''}${freeLine(t)}` }] }];
+  });
 }
 
-export async function articles(): Promise<Article[]> {
-  const all = await getCollection('articles');
-  checkSlugs('Article', all);
-  return all.sort(newest);
+function improve(entry: CollectionEntry<'categories'>, list: Pattern[]): Category {
+  const words = CATEGORIES[entry.id];
+  const t = totalsOf(list);
+  const d = entry.data;
+  const path = `/patterns/category/${entry.id}/`;
+  const guide = truthful(d.guide, t);
+  const icon = iconInside(entry.filePath) ?? d.icon?.src ?? null;
+  const own = (text: string | undefined) =>
+    text && !OLD_CATEGORY_TEXT.test(text) ? dropUnavailable(text) : undefined;
+  if (!words) {
+    const data = { ...d, guide, description: own(d.description) };
+    return { id: entry.id, data, heading: d.name, path, icon };
+  }
+  const known = d.name === words.name.was;
+  return {
+    id: entry.id,
+    path,
+    icon,
+    heading: known ? words.heading : d.name,
+    data: {
+      ...d,
+      guide,
+      name: swap(d.name, words.name),
+      description: own(d.description) ?? `${words.intro} ${freeLine(t)}`.trim(),
+      seoDescription:
+        own(d.seoDescription) ??
+        `${fill(words.description, t)} ${freeLine(t)}`.trim().slice(0, 160),
+      ...(words.title ? { seoTitle: swap(d.seoTitle, words.title) } : {}),
+    },
+  };
+}
+
+// the keychain page, made from the patterns called keychain until the admin has one of its own
+function keychains(list: Pattern[], all: Pattern[]): Category {
+  const t = totalsOf(list);
+  const has = new Set(all.map((p) => p.id));
+  const lines = KEYCHAINS.guide.filter(([, text]) =>
+    linkedPatterns(text).every((id) => has.has(id)),
+  );
+  return {
+    id: KEYCHAINS.id,
+    path: `/patterns/category/${KEYCHAINS.id}/`,
+    heading: KEYCHAINS.heading,
+    icon: svgUrl(keychainIcon),
+    data: {
+      name: KEYCHAINS.name,
+      description: `${KEYCHAINS.intro} ${freeLine(t)}`,
+      seoTitle: KEYCHAINS.title,
+      seoDescription: `${fill(KEYCHAINS.description, t)} ${freeLine(t)}`,
+      cardColour: KEYCHAINS.colour,
+      order: KEYCHAINS.order,
+      // a question whose answer was left out goes with it
+      guide: lines
+        .filter(([kind], i) => kind !== 'h3' || lines[i + 1]?.[0] === 'p')
+        .map(([kind, text]) =>
+          kind === 'p'
+            ? { type: 'paragraph' as const, content: inline(text) }
+            : {
+                type: 'heading' as const,
+                level: kind === 'h2' ? (2 as const) : (3 as const),
+                text,
+              },
+        ),
+    },
+  };
 }
 
 // categories in the admin's order, each with its patterns; empty ones are left out
-export async function categories(): Promise<{ category: Category; patterns: Pattern[] }[]> {
-  const [cats, all] = await Promise.all([getCollection('categories'), patterns()]);
+export const categories = once(async (): Promise<Listed[]> => {
+  const [cats, all, moved] = await Promise.all([getCollection('categories'), patterns(), moves()]);
   checkSlugs('Category', cats);
-  return cats
-    .sort((a, b) => a.data.order - b.data.order || a.data.name.localeCompare(b.data.name))
-    .map((category) => ({
-      category,
-      patterns: all.filter((p) => categoryIds(p).includes(category.id)),
-    }))
+  const of = (id: string) => all.filter((p) => categoryIds(p).includes(id));
+  const listed = cats
+    .filter((c) => !moved.has(c.id))
+    .map((c) => ({ category: improve(c, of(c.id)), patterns: of(c.id) }));
+  const own = of(KEYCHAINS.id);
+  if (own.length && !cats.some((c) => c.id === KEYCHAINS.id))
+    listed.push({ category: keychains(own, all), patterns: own });
+  return listed
+    .sort(
+      (a, b) =>
+        a.category.data.order - b.category.data.order ||
+        a.category.data.name.localeCompare(b.category.data.name),
+    )
     .filter((c) => c.patterns.length > 0);
+});
+
+async function findCategory(p: Pattern, id: string): Promise<Category> {
+  const listed = (await categories()).find((c) => c.category.id === id);
+  if (listed) return listed.category;
+  const entry = await getEntry('categories', id);
+  if (!entry) throw new Error(`Pattern "${p.id}" uses a category that does not exist: ${id}`);
+  const move = (await moves()).get(id);
+  return {
+    ...improve(entry, [p]),
+    path: move && 'pattern' in move ? `/patterns/${move.pattern}/` : `/patterns/category/${id}/`,
+  };
 }
 
-export async function categoryOf(p: Pattern): Promise<Category> {
-  const c = await getEntry(p.data.category);
-  if (!c)
-    throw new Error(`Pattern "${p.id}" uses a category that does not exist: ${p.data.category.id}`);
-  return c;
-}
+export const categoryOf = (p: Pattern): Promise<Category> => findCategory(p, p.data.category.id);
 
-export async function categoriesOf(p: Pattern): Promise<Category[]> {
-  return Promise.all(
-    categoryIds(p).map(async (id) => {
-      const category = await getEntry('categories', id);
-      if (!category)
-        throw new Error(`Pattern "${p.id}" uses a category that does not exist: ${id}`);
-      return category;
-    }),
-  );
-}
+export const categoriesOf = (p: Pattern): Promise<Category[]> =>
+  Promise.all(categoryIds(p).map((id) => findCategory(p, id)));
 
 const DEFAULT_SETTINGS: Settings = {
   adsense: { enabled: false, slots: {} },
@@ -92,11 +285,30 @@ export type Homepage = CollectionEntry<'homepage'>['data'];
 export type Heading = CollectionEntry<'listings'>['data']['patterns'];
 
 export async function homepage(): Promise<Homepage> {
-  return (await getEntry('homepage', 'homepage'))?.data ?? { products: [] };
+  const h = (await getEntry('homepage', 'homepage'))?.data ?? { products: [] };
+  const t = await totals();
+  return {
+    ...h,
+    seoTitle: fill(swap(h.seoTitle, HOME.title), t),
+    seoDescription: fill(swap(h.seoDescription, HOME.description), t),
+    cue: swap(h.cue, HOME.cue),
+    endingText: fill(
+      swap(h.endingText === undefined ? undefined : dropUnavailable(h.endingText), HOME.endingText),
+      t,
+    ),
+    primaryButton: swap(h.primaryButton, HOME.button),
+  };
 }
 
 export async function listing(which: 'patterns' | 'journal'): Promise<Heading> {
-  return (await getEntry('listings', 'listings'))?.data[which] ?? {};
+  const own = (await getEntry('listings', 'listings'))?.data[which] ?? {};
+  const words = which === 'patterns' ? PATTERNS : JOURNAL;
+  const t = await totals();
+  const better = Object.entries(words).map(([key, pair]) => [
+    key,
+    fill(swap(own[key as keyof Heading], pair), t),
+  ]);
+  return { ...own, ...Object.fromEntries(better) };
 }
 
 export async function settings(): Promise<Settings> {
@@ -104,6 +316,8 @@ export async function settings(): Promise<Settings> {
 }
 
 export const isFree = (p: Pattern): boolean => Boolean(p.data.pdf);
+export const isEasy = (skill: keyof typeof SKILL | undefined): boolean =>
+  skill === 'easy' || skill === 'beginner';
 
 export const related = (p: Pattern, all: Pattern[], count = 4): Pattern[] =>
   relatedTo(p, all, count);
@@ -142,6 +356,7 @@ export function readingMinutes(body: Blocks, extra = ''): number {
           .flat()
           .map((i) => i.text)
           .join(' ');
+      if (b.type === 'chart') return b.rows.flat().join(' ');
       if (b.type === 'rounds') return b.items.map((i) => i.text).join(' ');
       if (b.type === 'heading' || b.type === 'quote') return b.text;
       return '';

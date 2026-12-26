@@ -1,0 +1,72 @@
+---
+// the heading every band starts with: plain words, then a few in blue italics
+interface Props {
+  id: string;
+  title: string;
+  accent?: string;
+  text?: string;
+  link?: { href: string; label: string };
+}
+const { id, title, accent, text, link } = Astro.props;
+---
+
+<div class="s-head">
+  <div>
+    <h2 id={id}>
+      {title} {accent && <em>{accent}</em>}
+    </h2>
+    {text && <p>{text}</p>}
+  </div>
+  {link && (
+    <a class="button quiet" href={link.href}>
+      {link.label}
+    </a>
+  )}
+</div>
+
+<style>
+  .s-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 14px 24px;
+    margin-bottom: 18px;
+  }
+  h2 {
+    margin: 0;
+    font-size: clamp(32px, 8.6vw, 56px);
+    line-height: 1.02;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+  em {
+    font-style: italic;
+    color: var(--blue);
+  }
+  p {
+    margin: 8px 0 0;
+    color: var(--muted);
+  }
+  .button {
+    text-decoration: none;
+  }
+  /* on a phone the link waits under the cards, where the thumb already is */
+  @media (max-width: 899px) {
+    .s-head {
+      display: contents;
+    }
+    .s-head > div {
+      margin-bottom: 16px;
+    }
+    .button {
+      order: 9;
+      margin-top: 18px;
+    }
+  }
+  @media (min-width: 900px) {
+    .s-head {
+      margin-bottom: 16px;
+    }
+  }
+</style>

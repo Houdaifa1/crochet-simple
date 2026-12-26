@@ -53,7 +53,7 @@ export const Homepage: GlobalConfig = {
   admin: {
     group: 'Pages',
     description:
-      'The words on the homepage. The yarn drawing, the photos and the order of the seven products are part of the design and stay fixed.',
+      'The words at the top, at the end and in search results. The drawings, the photos and the bands of patterns between them are part of the design and stay fixed.',
   },
   fields: [
     backGuard,
@@ -113,7 +113,7 @@ export const Homepage: GlobalConfig = {
     {
       name: 'products',
       type: 'array',
-      label: 'The seven products (in this order: bag, daisy, cozy, pouch, laptop, hat, panda)',
+      label: 'The seven products of the first homepage (kept here, no longer shown)',
       minRows: 7,
       maxRows: 7,
       defaultValue: PRODUCTS,

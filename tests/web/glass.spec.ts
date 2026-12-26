@@ -67,14 +67,17 @@ test('the homepage colour fade stays plain so phones never repaint the soft colo
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await visit(page, '/');
-  const layers = await page.locator('.tint').evaluate((tint) => ({
-    fade: getComputedStyle(tint).backgroundImage,
-    colours: getComputedStyle(tint, '::after').backgroundImage,
-    own: getComputedStyle(tint, '::after').transform,
-  }));
-  expect(layers.fade).toBe('none');
-  expect(layers.colours).toContain('radial-gradient');
-  expect(layers.own).not.toBe('none');
+  const layers = await page.locator('.tint').evaluateAll((all) =>
+    all.map((tint) => ({
+      image: getComputedStyle(tint).backgroundImage,
+      moves: getComputedStyle(tint).transitionProperty,
+      time: getComputedStyle(tint).transitionDuration,
+    })),
+  );
+  // two flat colours, of which only the top one's opacity moves, under soft colours that never change
+  expect(layers.map((l) => l.image.includes('radial-gradient'))).toEqual([false, false, true]);
+  expect(layers.map((l) => l.image === 'none')).toEqual([true, true, false]);
+  expect(layers.filter((l) => l.time !== '0s').map((l) => l.moves)).toEqual(['opacity']);
 });
 
 test('the menu stays still when moving between pages', async ({ page }) => {
@@ -139,9 +142,16 @@ test('on phones the page fades out above the menu, so nothing shows around or un
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const footer = (await page.locator('.site-footer .footer-row').boundingBox())!;
   expect(footer.y + footer.height).toBeLessThanOrEqual((await edge.boundingBox())!.y + 1);
-  // the homepage drawing stays whole, and wide screens have the menu at the top instead
+  // on the homepage the fade takes on the colour of the part being read
   await visit(page, '/');
-  await expect(page.locator('.edge')).toHaveCount(0);
+  const colour = () => edge.evaluate((e) => getComputedStyle(e).getPropertyValue('--edge-paper'));
+  const start = await colour();
+  await page.locator('.chapter[data-id="daisy"] .meta').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    window.scrollTo(0, r.top + r.height / 2 + scrollY - innerHeight / 2);
+  });
+  await expect.poll(colour).not.toBe(start);
+  // wide screens have the menu at the top instead
   await page.setViewportSize({ width: 1440, height: 900 });
   await visit(page, '/journal/');
   await expect(page.locator('.edge')).toBeHidden();
@@ -164,7 +174,6 @@ test('photos are drawn with the page and are already at rest when they come into
   const waiting = page.locator('.grid a.card:not(.in) img').last();
   await expect(waiting).toHaveCSS('transform', 'none');
   await visit(page, '/journal/');
-  await page.locator('.featured').evaluate((f) => f.classList.remove('in'));
   await expect(page.locator('.featured img')).toHaveCSS('transform', 'none');
 });
 
@@ -247,11 +256,9 @@ test('mobile photos and captions precede the drawings while desktop drawings kee
         expect(chapter.meta).toBeLessThan(chapter.art);
       } else expect(chapter.height).toBeCloseTo(414, 0);
     }
-    await expect(page.locator('.hero .cue')).toHaveCount(1);
-    await expect(page.locator('.hero .cue a,.hero .cue button')).toHaveCount(0);
-    await expect(page.locator('.hero .bead')).toHaveCSS('width', '5px');
-    await expect(page.locator('.hero .cue')).toHaveCSS('font-size', '13px');
-    await expect(page.locator('.hero .bead')).toHaveCSS('animation-name', 'bead');
+    await expect(page.locator('.story .cue')).toHaveCount(1);
+    await expect(page.locator('.cue a, .cue button')).toHaveCount(0);
+    await expect(page.locator('.bead-tip')).toHaveCount(1);
   }
 });
 
@@ -260,7 +267,7 @@ test('reduced motion and increased contrast keep content and controls visible', 
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce', contrast: 'more' });
   await visit(page, '/');
-  await expect(page.locator('.hero .bead')).toHaveCSS('animation-name', 'none');
+  await expect(page.locator('.hero .button').first()).toBeVisible();
   await expect(page.locator('.dock')).toHaveCSS('backdrop-filter', 'none');
   await expect(page.locator('.dock a').first()).toHaveCSS('color', 'rgb(42, 41, 37)');
   // a touched item takes the outlined pill at once and the open page keeps readable words
@@ -280,9 +287,10 @@ test('reduced motion and increased contrast keep content and controls visible', 
   for (const path of ['/journal/', '/about/', '/journal/how-to-read-a-crochet-pattern/']) {
     await visit(page, path);
     for (const content of await page
-      .locator('.contact h2,.contact p,.practice h2,.practice p,.keep-going h2,.keep-going p')
+      .locator('.contact h2, .contact p, .practice h2, .practice p')
       .all()) {
-      await expect(content).toHaveCSS('color', 'rgb(42, 41, 37)');
+      // white on the solid blue band
+      await expect(content).toHaveCSS('color', 'rgb(255, 255, 255)');
       await expect(content).toHaveCSS('opacity', '1');
     }
   }

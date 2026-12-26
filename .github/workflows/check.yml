@@ -4,32 +4,42 @@ on:
   push:
     branches: [main]
   pull_request:
+  # "Run workflow" on GitHub puts the newest code and content online again, without a commit
+  workflow_dispatch:
+  # twice a week the live site is opened and checked, and the photo cache is kept from expiring
+  schedule:
+    - cron: '17 5 * * 1,4'
 
 permissions:
   contents: read
 
-# runs on main wait their turn instead of being cancelled halfway through a deploy
-concurrency:
-  group: check-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 env:
   WRANGLER_SEND_METRICS: 'false'
 
+defaults:
+  run:
+    shell: bash
+
+# A newer push calls off the checks of the one before it. The release has a line of its own and is
+# never cut off halfway. Actions are pinned to an exact version, because this repository can deploy
 jobs:
   # assets, format, types, unit tests and the plain build, beside the browser tests
   static:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: static-${{ github.ref }}
+      cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: apps/web/node_modules/.astro
           key: astro-plain-${{ github.run_id }}
@@ -40,57 +50,58 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
-  # every browser test, split over machines that run at the same time
+  # every browser test, split over machines that run at the same time. The browsers and all they need
+  # come ready in Playwright's own image: installing them here hung for up to 24 minutes on bad days
   browsers:
-    runs-on: ubuntu-latest
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --user 1001 --ipc=host
+    concurrency:
+      group: browsers-${{ matrix.project }}-${{ matrix.shard }}-${{ github.ref }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { project: chromium, browser: chromium, shard: 1/2 }
-          - { project: chromium, browser: chromium, shard: 2/2 }
-          - { project: webkit, browser: webkit, shard: 1/2 }
-          - { project: webkit, browser: webkit, shard: 2/2 }
-          - { project: firefox, browser: firefox, shard: 1/2 }
-          - { project: firefox, browser: firefox, shard: 2/2 }
-          - { project: admin, browser: chromium, shard: 1/1 }
+          - { project: chromium, shard: 1/2 }
+          - { project: chromium, shard: 2/2 }
+          - { project: webkit, shard: 1/2 }
+          - { project: webkit, shard: 2/2 }
+          - { project: firefox, shard: 1/2 }
+          - { project: firefox, shard: 2/2 }
+          - { project: admin, shard: 1/1 }
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: pnpm
-      - run: command -v sqlite3 || (sudo apt-get update && sudo apt-get install -y sqlite3)
       - run: pnpm install --frozen-lockfile
-      - id: version
-        run: echo "playwright=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - id: browsers
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ steps.version.outputs.playwright }}-${{ matrix.browser }}
-      - if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
-      - if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm exec playwright install-deps ${{ matrix.browser }}
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: apps/web/node_modules/.astro
           key: astro-test-${{ hashFiles('tests/fixtures/content/**', 'apps/web/src/**', 'packages/artwork/**') }}
           restore-keys: astro-test-
-      - uses: actions/cache@v6
+      - run: pnpm build:test
+      - if: matrix.project == 'admin'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: apps/cms/.next/cache
           key: next-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.run_id }}
           restore-keys: next-${{ hashFiles('pnpm-lock.yaml') }}-
-      - run: pnpm build:test
-      - run: pnpm build:admin
+      - if: matrix.project == 'admin'
+        run: pnpm build:admin
       # timing tests need a quiet machine, so they run on the Mac only
       - run: pnpm exec playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}
+        timeout-minutes: 15
+        env:
+          SITE_ONLY: ${{ matrix.project != 'admin' && '1' || '' }}
       - if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: test-results-${{ matrix.project }}-${{ strategy.job-index }}
           path: test-results/
@@ -98,36 +109,48 @@ jobs:
 
   # meanwhile the real site is built from the last published content, ready to go online
   site:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    concurrency:
+      group: site-${{ github.ref }}
+      cancel-in-progress: true
     outputs:
       site_url: ${{ steps.content.outputs.site_url }}
       published_at: ${{ steps.content.outputs.published_at }}
       domains: ${{ steps.content.outputs.domains }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # photos already resized on an earlier run are reused; only new ones are made
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: apps/web/node_modules/.astro
-          key: astro-site-${{ github.run_id }}
+          key: astro-site-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: astro-site-
       - id: content
         run: pnpm --filter @crochet-simple/cms pull-content
-      - run: pnpm build
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - id: build
+        run: pnpm build
         env:
           SITE_URL: ${{ steps.content.outputs.site_url }}
-      - uses: actions/upload-artifact@v7
+      # kept even when the build was called off or failed, so the next one carries on from here
+      - if: always() && steps.build.outcome != 'skipped'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: apps/web/node_modules/.astro
+          key: astro-site-${{ github.run_id }}-${{ github.run_attempt }}
+      # pages, addresses, redirects and headers, in Cloudflare's own server, before anything is online
+      - run: pnpm check:site
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: site
           path: apps/web/dist/
@@ -137,52 +160,79 @@ jobs:
   # online only when every check passed; then the live pages are opened, and a failure is undone
   release:
     needs: [static, browsers, site]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     concurrency:
       group: deploy
       cancel-in-progress: false
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: site
           path: apps/web/dist/
-      # a publish from the Mac during this run already put newer content online; never overwrite it
+      # a publish from the Mac during this run brought newer content: the site is built once more with
+      # it, so neither the new words nor the new code is lost
       - id: fresh
         run: pnpm --filter @crochet-simple/cms content-current
         env:
           BUILT_FROM: ${{ needs.site.outputs.published_at }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - if: steps.fresh.outputs.current != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: apps/web/node_modules/.astro
+          key: astro-site-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: astro-site-
+      - if: steps.fresh.outputs.current != 'true'
+        id: again
+        run: pnpm --filter @crochet-simple/cms pull-content
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - if: steps.fresh.outputs.current != 'true'
+        run: pnpm build && pnpm check:site
+        env:
+          SITE_URL: ${{ steps.again.outputs.site_url }}
       # every address of the site, so none is detached by the deploy
-      - if: steps.fresh.outputs.current == 'true'
-        id: deploy
+      - id: deploy
         run: pnpm --filter @crochet-simple/web exec wrangler deploy $DOMAINS
         env:
-          DOMAINS: ${{ needs.site.outputs.domains }}
-      - if: steps.deploy.outcome == 'success'
-        id: live
-        run: |
-          site="${SITE_URL%/}"
-          get() { curl -fsS --retry 5 --retry-all-errors --retry-delay 3 -o /dev/null -w "%{http_code} $1\n" "$site$1"; }
-          get /
-          get /patterns/
-          get /journal/
-          get /sitemap-index.xml
-          pattern=$(curl -fsS "$site/patterns/" | grep -o 'href="/patterns/[a-z0-9-]*/"' | grep -v '/category/' | head -1 | cut -d'"' -f2)
-          get "$pattern"
-          pdf=$(curl -fsS "$site$pattern" | grep -o 'href="/downloads/[^"]*\.pdf"' | head -1 | cut -d'"' -f2)
-          if [ -n "$pdf" ]; then get "$pdf"; fi
+          DOMAINS: ${{ steps.again.outputs.domains || needs.site.outputs.domains }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - run: node scripts/check-site.mts --live "$SITE_URL" --commit "$GITHUB_SHA"
         env:
-          SITE_URL: ${{ needs.site.outputs.site_url }}
+          SITE_URL: ${{ steps.again.outputs.site_url || needs.site.outputs.site_url }}
       - if: failure() && steps.deploy.outcome == 'success'
         run: pnpm --filter @crochet-simple/web exec wrangler rollback --message "live pages failed after release" --yes
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  # GitHub sends an email when this fails. Reading the cache also keeps it: one unused for 7 days is
+  # thrown away, and the next release would then resize every photo again, which takes about 25 minutes
+  watch:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: apps/web/node_modules/.astro
+          key: astro-site-watch
+          restore-keys: astro-site-
+      - run: node scripts/check-site.mts --live https://crochetsimplified.com

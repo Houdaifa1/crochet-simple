@@ -1,6 +1,6 @@
 # Crochet Simple
 
-Crochet patterns, a studio journal, and a homepage where one yarn line draws seven pieces as
+Crochet patterns, a studio journal, and a homepage where one yarn line draws three pieces as
 you scroll.
 
 ## Requirements
@@ -78,8 +78,30 @@ puts it online when both are set:
    It is stored in `apps/cms/.env`, never in git or on the website.
 
 Until "Show in Google" is switched on in Site settings, every page says `noindex` and
-`robots.txt` keeps crawlers out, so a test address is never indexed. GitHub runs `check` on
-every push (Chromium, WebKit, Firefox and the admin); timing tests run locally.
+`robots.txt` keeps crawlers out, so a test address is never indexed.
+
+## The pipeline
+
+`.github/workflows/check.yml` runs on every pull request (tests only) and on every push to `main`
+(tests, then the live site):
+
+1. **static**: approved assets, format, types, unit tests and a plain build.
+2. **browsers**: every test in Chromium, WebKit, Firefox and the admin, in Playwright's own
+   image. Its version must match `@playwright/test` in `package.json`; a unit test checks that.
+3. **site**: the real site from the last published content, opened in Cloudflare's local server
+   (`pnpm check:site`) before anything goes online.
+4. **release**: puts it online, waits until the new version answers, opens the live pages, and
+   goes back to the previous version when something is wrong. Content published from the admin
+   meanwhile is built in first.
+
+A newer push calls off the checks of the one before it, never a release. **Run workflow** on
+GitHub's Actions page puts the newest code and content online again. Twice a week the live site is
+opened and checked, and GitHub sends an email when that fails. Timing tests run on the Mac only.
+
+After a code change went online, run `git pull`, `pnpm install` and
+`pnpm --filter @crochet-simple/cms setup:mac` on the Mac that has the admin.
+**Publish now** stops with a message when that Mac has older code than the live site, so an old
+design never comes back by accident. `/version.json` on the site says which commit it shows.
 
 Changing the admin's fields needs a migration: `pnpm --filter @crochet-simple/cms payload
 migrate:create <name>`; the admin applies it on its next start.

@@ -18,6 +18,7 @@
     "build": "pnpm --filter @crochet-simple/web build",
     "build:test": "pnpm --filter @crochet-simple/web build:test",
     "build:admin": "pnpm --filter @crochet-simple/cms build",
+    "check:site": "node scripts/check-site.mts --local",
     "test:browser": "playwright test --project=chromium --project=webkit --project=admin --project=performance",
     "measure:ios": "node --experimental-strip-types scripts/measure-ios-tip.mts"
   },

@@ -6,14 +6,14 @@ const { product } = Astro.props;
 ---
 
 {product && (
-  <nav class="product-links" aria-label={`${product.title} links`}>
+  <div class="product-links" role="group" aria-label={`${product.title} links`}>
     <a href={product.url}>Get the pattern</a>
     {product.pinterestUrl && (
       <a href={product.pinterestUrl} target="_blank" rel="noopener">
         View on Pinterest<span class="visually-hidden"> (opens in a new tab)</span>
       </a>
     )}
-  </nav>
+  </div>
 )}
 
 <style>

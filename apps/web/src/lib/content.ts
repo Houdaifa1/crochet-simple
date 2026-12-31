@@ -14,6 +14,7 @@ import {
   PATTERN_TITLES,
   THIN,
 } from '../data/words';
+import { MORE_CATEGORY, MORE_PATTERN, type Line } from '../data/more';
 import { categoryIds, relatedTo } from './category-membership';
 import { siteGuides } from './guides';
 import { iconInside, svgUrl } from './icon';
@@ -110,14 +111,22 @@ export const patterns = once(async (): Promise<Pattern[]> => {
     const move = moved.get(ref.id);
     return move && 'category' in move ? { ...ref, id: move.category } : ref;
   };
+  const known = new Set(all.map((p) => p.id));
   return all
     .map((p) => {
       const words = p.data.pdf && PATTERN_TITLES[p.id];
+      const extra = MORE_PATTERN[p.id];
+      const more = extra && Boolean(extra.free) === Boolean(p.data.pdf) ? extra : undefined;
       return {
         ...p,
         data: {
           ...p.data,
           ...(words ? { seoTitle: swap(p.data.seoTitle, words) } : {}),
+          ...(more?.title ? { seoTitle: swap(p.data.seoTitle, more.title) } : {}),
+          ...(more?.description
+            ? { seoDescription: swap(p.data.seoDescription, more.description) }
+            : {}),
+          ...(more ? { body: withMore(p.data.body, more.lines, known) } : {}),
           category: place(p.data.category),
           additionalCategories: [
             ...p.data.additionalCategories.map(place),
@@ -169,12 +178,42 @@ export function truthful(blocks: Blocks, t: Totals): Blocks {
   });
 }
 
-function improve(entry: CollectionEntry<'categories'>, list: Pattern[]): Category {
+// the site's own lines as blocks, without the ones about a pattern this site does not have and
+// without a part the admin already wrote under the same heading
+export function withMore(own: Blocks, lines: readonly Line[], known: ReadonlySet<string>): Blocks {
+  const written = new Set(own.flatMap((b) => (b.type === 'heading' ? [headingId(b.text)] : [])));
+  const out: Blocks = [];
+  let skip = false;
+  for (const [kind, text] of lines) {
+    if (kind === 'h2' || kind === 'h3') {
+      skip = written.has(headingId(text));
+      if (!skip) out.push({ type: 'heading', level: kind === 'h2' ? 2 : 3, text });
+      continue;
+    }
+    if (skip || !linkedPatterns(text).every((id) => known.has(id))) continue;
+    const last = out.at(-1);
+    if (kind === 'p') out.push({ type: 'paragraph', content: inline(text) });
+    else if (last?.type === 'list') last.items.push(inline(text));
+    else out.push({ type: 'list', ordered: false, items: [inline(text)] });
+  }
+  // a heading whose lines were all left out goes with them
+  const kept = out.filter((b, i) => {
+    const next = out[i + 1];
+    return b.type !== 'heading' || (next && !(next.type === 'heading' && next.level <= b.level));
+  });
+  return [...own, ...kept];
+}
+
+function improve(
+  entry: CollectionEntry<'categories'>,
+  list: Pattern[],
+  known: ReadonlySet<string>,
+): Category {
   const words = CATEGORIES[entry.id];
   const t = totalsOf(list);
   const d = entry.data;
   const path = `/patterns/category/${entry.id}/`;
-  const guide = truthful(d.guide, t);
+  const guide = withMore(truthful(d.guide, t), MORE_CATEGORY[entry.id] ?? [], known);
   const icon = iconInside(entry.filePath) ?? d.icon?.src ?? null;
   const own = (text: string | undefined) =>
     text && !OLD_CATEGORY_TEXT.test(text) ? dropUnavailable(text) : undefined;
@@ -182,12 +221,12 @@ function improve(entry: CollectionEntry<'categories'>, list: Pattern[]): Categor
     const data = { ...d, guide, description: own(d.description) };
     return { id: entry.id, data, heading: d.name, path, icon };
   }
-  const known = d.name === words.name.was;
+  const named = d.name === words.name.was;
   return {
     id: entry.id,
     path,
     icon,
-    heading: known ? words.heading : d.name,
+    heading: named ? words.heading : d.name,
     data: {
       ...d,
       guide,
@@ -241,9 +280,10 @@ export const categories = once(async (): Promise<Listed[]> => {
   const [cats, all, moved] = await Promise.all([getCollection('categories'), patterns(), moves()]);
   checkSlugs('Category', cats);
   const of = (id: string) => all.filter((p) => categoryIds(p).includes(id));
+  const known = new Set(all.map((p) => p.id));
   const listed = cats
     .filter((c) => !moved.has(c.id))
-    .map((c) => ({ category: improve(c, of(c.id)), patterns: of(c.id) }));
+    .map((c) => ({ category: improve(c, of(c.id), known), patterns: of(c.id) }));
   const own = of(KEYCHAINS.id);
   if (own.length && !cats.some((c) => c.id === KEYCHAINS.id))
     listed.push({ category: keychains(own, all), patterns: own });
@@ -263,7 +303,7 @@ async function findCategory(p: Pattern, id: string): Promise<Category> {
   if (!entry) throw new Error(`Pattern "${p.id}" uses a category that does not exist: ${id}`);
   const move = (await moves()).get(id);
   return {
-    ...improve(entry, [p]),
+    ...improve(entry, [p], new Set([p.id])),
     path: move && 'pattern' in move ? `/patterns/${move.pattern}/` : `/patterns/category/${id}/`,
   };
 }
@@ -390,8 +430,23 @@ export const headingId = (text: string): string =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
+// the address of every heading in a text; a heading with the same words as an earlier one gets a number,
+// so a link always goes to the right one
+export function headingIds(body: Blocks): (string | undefined)[] {
+  const seen = new Map<string, number>();
+  return body.map((b) => {
+    if (b.type !== 'heading') return undefined;
+    const id = headingId(b.text);
+    const n = (seen.get(id) ?? 0) + 1;
+    seen.set(id, n);
+    return n > 1 ? `${id}-${n}` : id;
+  });
+}
+
 // headings a reader can jump to, in order
-export const sections = (body: Blocks): { id: string; text: string }[] =>
-  body.flatMap((b) =>
-    b.type === 'heading' && b.level === 2 ? [{ id: headingId(b.text), text: b.text }] : [],
+export function sections(body: Blocks): { id: string; text: string }[] {
+  const ids = headingIds(body);
+  return body.flatMap((b, i) =>
+    b.type === 'heading' && b.level === 2 ? [{ id: ids[i]!, text: b.text }] : [],
   );
+}

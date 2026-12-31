@@ -5,6 +5,7 @@ import Chips from '../../components/Chips.astro';
 import Pager from '../../components/Pager.astro';
 import PatternCard from '../../components/PatternCard.astro';
 import SearchBox from '../../components/SearchBox.astro';
+import SideBySide from '../../components/SideBySide.astro';
 import { FREE } from '../../data/words';
 import Base from '../../layouts/Base.astro';
 import { allCard, cardLook } from '../../lib/cards';
@@ -64,6 +65,8 @@ export async function getStaticPaths() {
           items: list
             .slice(i * PAGE_SIZE, n * PAGE_SIZE)
             .map((p) => ({ p, name: names.get(p.data.category.id) ?? '' })),
+          // the facts of a small category, side by side on its first page
+          compare: category && n === 1 ? list : [],
           chips,
           chipTotal: all.length,
         },
@@ -83,6 +86,7 @@ const {
   easyTotal,
   etsyTotal,
   items,
+  compare,
   chips,
   chipTotal,
 } = Astro.props;
@@ -217,6 +221,7 @@ const jsonLd = site
         <Pager base={base} current={page} total={pages} anchor="patterns" />
       </>
     )}
+    <SideBySide title={`${h1} side by side`} patterns={compare} />
     {guide.length > 0 && (
       <section class="guide prose">
         <Blocks blocks={guide} />

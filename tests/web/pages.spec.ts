@@ -96,7 +96,7 @@ test.describe('search engines and Pinterest', () => {
 
   test('featured products link to the same pattern and its published pin', async ({ page }) => {
     await visit(page, '/about/');
-    const links = page.getByRole('navigation', { name: 'Blue market bag links' });
+    const links = page.getByRole('group', { name: 'Blue market bag links' });
     await expect(links).toHaveCount(2);
     for (const product of await links.all()) {
       await expect(
@@ -108,7 +108,7 @@ test.describe('search engines and Pinterest', () => {
       );
     }
     await visit(page, '/journal/how-to-read-a-crochet-pattern/');
-    const cover = page.getByRole('navigation', { name: 'Laptop sleeve links' });
+    const cover = page.getByRole('group', { name: 'Laptop sleeve links' });
     await expect(cover.getByRole('link', { name: 'Get the pattern', exact: true })).toHaveAttribute(
       'href',
       '/patterns/laptop-sleeve/',
@@ -420,8 +420,8 @@ test.describe('search engines and Pinterest', () => {
     expect(llms).toContain(`(${SITE}/patterns/blue-market-bag/): `);
     expect(llms).not.toContain('/search/');
     const feed = await (await request.get('/rss.xml')).text();
-    // 7 patterns, 5 stories and the guide the site writes itself
-    expect(feed.match(/<item>/g)).toHaveLength(13);
+    // 7 patterns, 5 stories and the two guides the site writes itself
+    expect(feed.match(/<item>/g)).toHaveLength(14);
     expect(await (await request.get('/ads.txt')).text()).toBe(
       'google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0\n',
     );
@@ -1196,5 +1196,47 @@ test.describe('touch and links', () => {
     const card = page.locator('footer a.profile');
     await expect(card).toHaveAttribute('href', 'https://www.pinterest.com/crochetsimple/');
     await expect(card).toContainText('Crochet Simplified');
+  });
+});
+
+test.describe('the basic stitches guide', () => {
+  test('shows every stitch and hands out the chart as a real PDF', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await visit(page, '/journal/basic-crochet-stitches/');
+    await expect(page.locator('h1')).toHaveText('Basic crochet stitches for beginners');
+    await expect(page.locator('.stitch-chart tbody tr')).toHaveCount(9);
+    // each name in the chart leads to its steps
+    for (const link of await page.locator('.stitch-chart tbody a').all()) {
+      const id = (await link.getAttribute('href'))!.slice(1);
+      await expect(page.locator(`h2[id="${id}"]`)).toHaveCount(1);
+    }
+    const button = page.getByRole('link', { name: 'Print the free chart' });
+    const file = await page.request.get((await button.getAttribute('href'))!);
+    expect(file.ok()).toBe(true);
+    const body = await file.body();
+    expect(body.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(body.length).toBeLessThan(60_000);
+    // the text stays inside the page on a small phone, with room at both sides, even beside something
+    // as wide as the screen, which is what a full width ad is
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.locator('article.prose').evaluate((el) => {
+      const wide = document.createElement('div');
+      wide.style.width = '100vw';
+      el.append(wide);
+    });
+    const [left, right] = await page.locator('article.prose').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.left, innerWidth - r.right];
+    });
+    expect(left).toBeGreaterThanOrEqual(16);
+    expect(right).toBeGreaterThanOrEqual(16);
+  });
+
+  test('no page uses the same heading address twice', async ({ page }) => {
+    for (const path of ['/journal/basic-crochet-stitches/', '/journal/crochet-abbreviations/']) {
+      await visit(page, path);
+      const ids = await page.locator('[id]').evaluateAll((els) => els.map((e) => e.id));
+      expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    }
   });
 });

@@ -448,7 +448,9 @@ html:root.glass :is(.contents, .question, .try-it, .keep-going, .legal) {
   background: var(--sheet);
   color: var(--ink);
 }
-html:root.glass :is(.contents, .question, .try-it, .keep-going) :is(h2, h3, p, li, a, .eyebrow) {
+html:root.glass
+  :is(.contents, .question, .try-it, .keep-going)
+  :is(h2, h3, p, li, a:not(.btn, .button), .eyebrow) {
   color: var(--ink);
 }
 html:root.glass :is(.contents, .question, .try-it, .keep-going) :focus-visible {

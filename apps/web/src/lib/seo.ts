@@ -1,5 +1,6 @@
 // titles, duplicate pages and redirects: plain functions shared by the pages, the build and the tests
 import { existsSync, readdirSync } from 'node:fs';
+import { CHART } from '../data/stitches.ts';
 
 export const BRAND = 'Crochet Simplified';
 const SUFFIX = ` | ${BRAND}`;
@@ -63,7 +64,9 @@ export function listTitle(o: {
           .replace(/\s+/g, ' ')
           .trim()
       : `${o.allFree || o.freeOnly ? 'Free ' : ''}${label}`;
-  return withBrand(`${base}${o.page > 1 ? `, Page ${o.page}` : ''}`);
+  if (o.page < 2) return withBrand(base);
+  // the part after the colon belongs to the first page; the others only need to say which one they are
+  return withBrand(`${base.split(':')[0]}, Page ${o.page}`);
 }
 
 // every numbered page of a list describes itself differently in search results
@@ -103,7 +106,7 @@ export function movedRedirects(
 // tells search engines that the page, not the file, is the one to show: the page has the photos, the
 // steps and the way to everything else
 export const pdfHeaders = (site: string): string =>
-  `\n# the pattern page is the one to show in search, not the bare file\n/downloads/:slug.pdf\n  Link: <${new URL('/patterns/', site).href}:slug/>; rel="canonical"\n`;
+  `\n# the pattern page is the one to show in search, not the bare file\n/downloads/:slug.pdf\n  Link: <${new URL('/patterns/', site).href}:slug/>; rel="canonical"\n\n# the chart people print belongs to the guide that explains it\n${CHART.path}\n  Link: <${new URL(CHART.guide, site).href}>; rel="canonical"\n`;
 
 // a pattern without a free PDF sends its old download address to its own page;
 // temporary, because the PDF can come back

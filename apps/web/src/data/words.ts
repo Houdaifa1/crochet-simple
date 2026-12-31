@@ -202,7 +202,7 @@ export const CATEGORIES: Readonly<Record<string, CategoryWords>> = {
   },
 };
 
-// free patterns whose title in Google did not say so
+// free patterns whose title in Google did not say so, was cut off, or did not say what sets them apart
 export const PATTERN_TITLES: Readonly<Record<string, Swap>> = {
   'christmas-poinsettia': {
     was: 'Crochet Poinsettia Pattern',
@@ -235,6 +235,18 @@ export const PATTERN_TITLES: Readonly<Record<string, Swap>> = {
   'large-red-rose': {
     was: 'Large Crochet Rose Pattern with Separate Petals',
     now: 'Free Large Crochet Rose Pattern, Petal by Petal',
+  },
+  'christmas-hygge-elf': {
+    was: 'Free Christmas Hygge Elves in Three Sizes Crochet Pattern PDF',
+    now: 'Free Christmas Elf Crochet Pattern in 3 Sizes (PDF)',
+  },
+  'mini-brown-bear': {
+    was: 'Free Mini Brown Bear Crochet Pattern PDF',
+    now: 'Free Mini Brown Bear Crochet Pattern (PDF, 9 cm Tall)',
+  },
+  'ribbon-christmas-stocking': {
+    was: 'Free Large Ribbon Yarn Christmas Stocking Crochet Pattern PDF',
+    now: 'Free Large Christmas Stocking Crochet Pattern (PDF)',
   },
   'mini-tulip': {
     was: 'Mini Crochet Tulip Pattern in UK Terms',

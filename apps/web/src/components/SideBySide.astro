@@ -1,0 +1,54 @@
+---
+// the facts people compare before they pick a pattern, all in one table
+import type { Pattern } from '../lib/content';
+import { isFree } from '../lib/content';
+import { keepMeasures } from '../lib/text';
+
+interface Props {
+  title: string;
+  patterns: Pattern[];
+}
+const { title, patterns } = Astro.props;
+const LEAST = 3;
+const MOST = 15;
+const facts = [
+  { name: 'Finished size', of: (p: Pattern) => p.data.details.size },
+  { name: 'Hook', of: (p: Pattern) => p.data.details.hook },
+  { name: 'Yarn', of: (p: Pattern) => p.data.details.yarn },
+].filter(({ of }) => patterns.filter((p) => of(p)).length >= patterns.length * 0.6);
+const shown = patterns.length >= LEAST && patterns.length <= MOST && facts.length >= 2;
+---
+
+{shown && (
+  <section class="guide prose side-by-side">
+    <h2 id="side-by-side">{title}</h2>
+    <figure class="chart">
+      <div class="chart-scroll" tabindex="0" role="region" aria-labelledby="side-by-side">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Pattern</th>
+              {facts.map((f) => (
+                <th scope="col">{f.name}</th>
+              ))}
+              <th scope="col">PDF</th>
+            </tr>
+          </thead>
+          <tbody>
+            {patterns.map((p) => (
+              <tr>
+                <th scope="row">
+                  <a href={`/patterns/${p.id}/`}>{p.data.title}</a>
+                </th>
+                {facts.map((f) => (
+                  <td>{keepMeasures(f.of(p) ?? 'See the pattern')}</td>
+                ))}
+                <td>{isFree(p) ? 'Free' : p.data.etsyUrl ? 'On Etsy' : 'Soon'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </figure>
+  </section>
+)}

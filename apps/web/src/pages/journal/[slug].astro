@@ -3,6 +3,7 @@ import { Picture, getImage } from 'astro:assets';
 import { sharpCapped } from '../../lib/sizes';
 import Blocks from '../../components/Blocks.astro';
 import ProductLinks from '../../components/ProductLinks.astro';
+import StitchChart from '../../components/StitchChart.astro';
 import Base from '../../layouts/Base.astro';
 import { withBrand } from '../../lib/seo';
 import {
@@ -151,6 +152,7 @@ const thumb = await getImage({
         </nav>
       )}
       <article class="prose">
+        {article.id === 'basic-crochet-stitches' && <StitchChart />}
         <Blocks blocks={d.body} adAfter={d.body.length >= 5 ? 2 : undefined} ads={d.ads} />
       </article>
     </div>
@@ -210,11 +212,14 @@ const thumb = await getImage({
     margin-right: auto;
   }
   .prose {
+    width: 100%;
     max-width: 680px;
     min-width: 0;
   }
   .reading {
     display: grid;
+    /* a wide table or a full width ad scrolls or stops at the edge; it never widens the text */
+    grid-template-columns: minmax(0, 1fr);
     gap: 32px;
     max-width: 1024px;
     margin: 0 auto;

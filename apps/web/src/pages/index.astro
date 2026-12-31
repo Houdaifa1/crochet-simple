@@ -73,11 +73,6 @@ const jsonLd = site
         url: site.href,
         inLanguage: 'en-US',
         publisher: { '@id': `${site.href}#organization` },
-        potentialAction: {
-          '@type': 'SearchAction',
-          target: `${new URL('/search/', site).href}?q={query}`,
-          'query-input': 'required name=query',
-        },
       },
       {
         '@context': 'https://schema.org',
@@ -138,7 +133,7 @@ const floatSizes = '(min-width: 900px) 160px, 96px';
           alt={HERO.alt}
           formats={['avif']}
           fallbackFormat="webp"
-          widths={[400, 560, 720, 900, 1254]}
+          widths={[400, 560, 640, 720, 900, 1254]}
           sizes={heroSizes}
           quality={52}
           loading="eager"

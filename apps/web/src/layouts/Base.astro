@@ -7,7 +7,6 @@ import Mark from '../components/Mark.astro';
 import ProfileCard from '../components/ProfileCard.astro';
 import SocialLinks from '../components/SocialLinks.astro';
 import fontUrl from '../assets/fonts/fraunces.woff2?url';
-import italicUrl from '../assets/fonts/fraunces-italic.woff2?url';
 import { absolute, settings } from '../lib/content';
 import { shareTitle } from '../lib/seo';
 import heroPhoto from '../assets/home/yarn-hero.png';
@@ -73,7 +72,7 @@ const ld = (o: object) => JSON.stringify(o).replace(/</g, '\\u003c');
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <link rel="preload" href={fontUrl} as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href={italicUrl} as="font" type="font/woff2" crossorigin />
+    {/* the italic follows by itself: asked for this early it only held up the main photo */}
     {canonical && <link rel="canonical" href={canonical} />}
     {site && (
       <link rel="alternate" type="application/rss+xml" title="Crochet Simplified" href="/rss.xml" />

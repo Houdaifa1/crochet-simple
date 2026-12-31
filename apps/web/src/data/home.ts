@@ -136,16 +136,16 @@ export interface GuideCard {
 }
 export const GUIDES: readonly GuideCard[] = [
   {
+    slug: 'basic-crochet-stitches',
+    label: 'Start here',
+    title: 'Basic stitches, with a free chart',
+    text: 'Nine stitches in short steps, and one page to print.',
+  },
+  {
     slug: 'how-to-read-a-crochet-pattern',
     label: 'Then this',
     title: 'How to read a crochet pattern',
     text: 'Abbreviations, repeats and stitch counts, with a round to practise.',
-  },
-  {
-    slug: 'choose-your-first-crochet-project',
-    label: 'Start here',
-    title: 'How to choose your first project',
-    text: 'A short checklist so you finish what you start.',
   },
   {
     slug: 'crochet-gauge-swatch',
@@ -162,6 +162,12 @@ export const READING_ORDER: readonly GuideCard[] = [
     label: 'Start here',
     title: 'Choose your first project',
     text: 'A short checklist so you finish what you start.',
+  },
+  {
+    slug: 'basic-crochet-stitches',
+    label: 'Free chart',
+    title: 'Learn the basic stitches',
+    text: 'Nine stitches in short steps, and one page to print.',
   },
   {
     slug: 'how-to-read-a-crochet-pattern',

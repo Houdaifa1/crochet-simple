@@ -13,6 +13,7 @@ import {
   categoriesOf,
   formatDate,
   isoDate,
+  freeSteps,
   patterns,
   pdfInfo,
   related,
@@ -36,7 +37,9 @@ const d = pattern.data;
 const category = await categoryOf(pattern);
 const memberships = await categoriesOf(pattern);
 const pdf = pdfInfo(pattern);
-const purchase = !pdf && Boolean(d.etsyUrl);
+// the PDF is sold, but the page itself is the whole pattern
+const steps = freeSteps(pattern);
+const purchase = !pdf && !steps && Boolean(d.etsyUrl);
 const downloadLabel = (await settings()).controls.downloadLabel ?? 'Download free PDF';
 const site = Astro.site;
 const path = `/patterns/${pattern.id}/`;
@@ -103,7 +106,7 @@ const jsonLd = site
         },
         mainEntityOfPage: pageUrl,
         ...(skill ? { educationalLevel: skill } : {}),
-        ...(pdf ? { isAccessibleForFree: true } : {}),
+        ...(pdf || steps ? { isAccessibleForFree: true } : {}),
       },
       // a pattern sold on Etsy is a product, once its price is known
       ...(purchase && d.etsyCard?.price
@@ -219,6 +222,26 @@ const thumb = await getImage({
             </p>
           </div>
         )}
+        {steps && (
+          <div class="steps-action">
+            <a class="btn" href="#pattern">
+              Read the free steps
+            </a>
+            <a
+              class="btn ghost"
+              href={d.etsyUrl}
+              rel="noopener"
+              target="_blank"
+              data-etsy-cta="hero"
+            >
+              Photo PDF on Etsy
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 17 17 7M9 7h8v8" />
+              </svg>
+              <span class="visually-hidden"> (opens in a new tab)</span>
+            </a>
+          </div>
+        )}
         {pdf && (
           <a class="btn head-download" href={`/downloads/${pattern.id}.pdf`} download>
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -230,7 +253,8 @@ const thumb = await getImage({
         <div class="tags" data-pagefind-ignore>
           <div class="tags-in">
             {pdf && <span class="tag free">Free PDF</span>}
-            {!pdf && d.etsyUrl && <span class="tag etsy">On Etsy</span>}
+            {steps && <span class="tag free">Free written pattern</span>}
+            {!pdf && !steps && d.etsyUrl && <span class="tag etsy">On Etsy</span>}
             {skill && <span class="tag">{skill}</span>}
             {!purchase &&
               memberships
@@ -270,7 +294,9 @@ const thumb = await getImage({
               {toc.map((t) => (
                 <a href={`#${t.id}`}>{t.text}</a>
               ))}
-              {(pdf || d.etsyUrl) && <a href="#download">{pdf ? 'Free PDF' : 'Get the pattern'}</a>}
+              {(pdf || d.etsyUrl) && (
+                <a href="#download">{pdf ? 'Free PDF' : steps ? 'Photo PDF' : 'Get the pattern'}</a>
+              )}
             </nav>
           )}
         </aside>
@@ -286,6 +312,7 @@ const thumb = await getImage({
           slug={pattern.id}
           pdf={pdf}
           etsyUrl={d.etsyUrl}
+          adds={steps?.adds}
           etsyCard={d.etsyCard}
           cover={d.cover}
           downloadPicture={d.downloadPicture}
@@ -419,6 +446,12 @@ const thumb = await getImage({
   .layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+  }
+  .steps-action {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 20px;
   }
   .purchase-eyebrow {
     margin: 10px 0 14px;

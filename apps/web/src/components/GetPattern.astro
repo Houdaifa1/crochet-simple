@@ -11,8 +11,10 @@ interface Props {
   etsyCard?: Pattern['data']['etsyCard'];
   cover: ImageMetadata;
   downloadPicture?: ImageMetadata | undefined;
+  // what the sold PDF adds, when the written steps are free on the page
+  adds?: string | undefined;
 }
-const { slug, pdf, etsyUrl, etsyCard, cover, downloadPicture } = Astro.props;
+const { slug, pdf, etsyUrl, etsyCard, cover, downloadPicture, adds } = Astro.props;
 const picture = downloadPicture ?? cover;
 const downloadLabel = (await settings()).controls.downloadLabel ?? 'Download free PDF';
 const sizes = downloadPicture
@@ -43,11 +45,13 @@ const facts = pdf
       class="background"
     />
     <div class="copy">
-      <h2 id="download-title">{pdf ? 'Download the free PDF' : 'Get the pattern'}</h2>
+      <h2 id="download-title">
+        {pdf ? 'Download the free PDF' : adds ? 'Get the photo PDF' : 'Get the pattern'}
+      </h2>
       <p class="lead">
         {pdf
           ? 'The whole pattern with all the photos, ready to save on your phone or print.'
-          : 'The full pattern is available on Etsy.'}
+          : (adds ?? 'The full pattern is available on Etsy.')}
       </p>
       {listing ? (
         <div class="listing">

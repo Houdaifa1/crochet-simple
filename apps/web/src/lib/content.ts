@@ -15,10 +15,12 @@ import {
   THIN,
 } from '../data/words';
 import { MORE_CATEGORY, MORE_PATTERN, type Line } from '../data/more';
+import { SOLD } from '../data/shop';
 import { categoryIds, relatedTo } from './category-membership';
 import { siteGuides } from './guides';
 import { iconInside, svgUrl } from './icon';
 import { comparePatterns } from './pattern-order';
+import { sell } from './shop';
 import {
   dropUnavailable,
   fill,
@@ -113,6 +115,10 @@ export const patterns = once(async (): Promise<Pattern[]> => {
   };
   const known = new Set(all.map((p) => p.id));
   return all
+    .map((p) => {
+      const sold = p.data.pdf && !p.data.etsyUrl ? SOLD[p.id] : undefined;
+      return sold ? { ...p, data: sell(p.data, p.id, sold) } : p;
+    })
     .map((p) => {
       const words = p.data.pdf && PATTERN_TITLES[p.id];
       const extra = MORE_PATTERN[p.id];
@@ -356,6 +362,12 @@ export async function settings(): Promise<Settings> {
 }
 
 export const isFree = (p: Pattern): boolean => Boolean(p.data.pdf);
+
+// the PDF is sold, and the whole written pattern is free on the page
+export const freeSteps = (p: Pattern) => {
+  const sold = SOLD[p.id];
+  return sold && !p.data.pdf && p.data.etsyUrl === sold.etsyUrl ? sold : undefined;
+};
 export const isEasy = (skill: keyof typeof SKILL | undefined): boolean =>
   skill === 'easy' || skill === 'beginner';
 

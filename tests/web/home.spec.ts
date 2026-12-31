@@ -24,9 +24,22 @@ async function open(page: Page) {
   return errors;
 }
 
+// the line glides to where the page is; this waits until it has arrived
 const settle = (page: Page) =>
   page.evaluate(
-    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))),
+    () =>
+      new Promise<void>((done) => {
+        let still = 0;
+        let last = '';
+        const look = (): void => {
+          const at = document.querySelector<HTMLElement>('.bead-tip')!.style.transform;
+          still = at === last ? still + 1 : 0;
+          last = at;
+          if (still > 3) done();
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
   );
 
 // the line's points plus every box the yarn must stay out of, in story coordinates
@@ -224,6 +237,41 @@ test.describe('homepage behaviour', () => {
     await expect.poll(colour, { timeout: 4000 }).toBe('rgb(244, 236, 211)');
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect.poll(colour, { timeout: 4000 }).toBe('rgb(252, 248, 245)');
+  });
+
+  test('glides instead of leaping when one notch of the wheel is a lot of line', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page);
+    // the place on the page where the line is drawn fastest
+    const y = await page
+      .locator('.chapter[data-id="hat"] .art')
+      .evaluate((el) => el.getBoundingClientRect().top + scrollY - innerHeight + 260);
+    await page.evaluate((v) => window.scrollTo(0, v), y);
+    await settle(page);
+    const steps = await page.evaluate(async () => {
+      const drawn = () =>
+        [...document.querySelectorAll<SVGPathElement>('.line path')].reduce((sum, p) => {
+          if (p.getAttribute('visibility') !== 'visible') return sum;
+          const dash = p.style.strokeDasharray;
+          return sum + (dash && dash !== 'none' ? parseFloat(dash) : p.getTotalLength());
+        }, 0);
+      const frame = () => new Promise((r) => requestAnimationFrame(r));
+      const out = [drawn()];
+      window.scrollBy(0, 100);
+      for (let i = 0; i < 40; i++) {
+        await frame();
+        out.push(drawn());
+      }
+      return out;
+    });
+    const total = steps.at(-1)! - steps[0]!;
+    expect(total).toBeGreaterThan(200);
+    const largest = Math.max(...steps.slice(1).map((v, i) => v - steps[i]!));
+    expect(largest).toBeLessThan(total * 0.45);
+    // it only ever moves forward, and arrives
+    steps.slice(1).forEach((v, i) => expect(v).toBeGreaterThanOrEqual(steps[i]! - 0.01));
   });
 
   test('redraws the line after a resize without a long pause', async ({ page }) => {

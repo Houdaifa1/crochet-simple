@@ -20,6 +20,8 @@ const NS = 'http://www.w3.org/2000/svg';
 const STYLES: readonly ConnectorStyle[] = ['sweep', 'loop', 'chain'];
 // only the drawings the page shows are sent to the browser
 const DRAWINGS = new Map([pandaDrawing, daisyDrawing, hatDrawing].map((d) => [d.id, d]));
+// how long the line takes to catch up with the page, in ms
+const GLIDE = 95;
 const clamp = (v: number): number => Math.min(1, Math.max(0, v));
 const ease = (t: number): number => 1 - Math.pow(1 - t, 3);
 
@@ -33,7 +35,8 @@ interface Moving {
 interface Scene {
   readonly svg: SVGSVGElement;
   readonly tip: HTMLElement;
-  render(y: number): void;
+  // draws one frame; true while the line is still on its way to where the page is
+  render(y: number, dt: number): boolean;
   remove(): void;
 }
 
@@ -228,13 +231,19 @@ async function build(
   reveal.reset(0, apply);
 
   let tipShown = false;
+  let shown = -1;
   const near = (m: Moving, y: number): boolean => m.bottom > y - vh * 0.5 && m.top < y + vh * 1.5;
 
   return {
     svg,
     tip,
-    render(y) {
-      const L = map.lengthAt(y);
+    render(y, dt) {
+      const goal = map.lengthAt(y);
+      // where a drawing begins, a little scrolling is a lot of line. It glides there instead of leaping
+      shown = shown < 0 || reduced ? goal : shown + (goal - shown) * (1 - Math.exp(-dt / GLIDE));
+      if (Math.abs(goal - shown) < 0.5) shown = goal;
+      const L = shown;
+      const moving = shown !== goal;
       reveal.update(L, apply);
       const p = pointAtLength(poly, L);
       tip.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0)`;
@@ -242,7 +251,7 @@ async function build(
         tipShown = L > 0;
         tip.style.visibility = tipShown ? 'visible' : 'hidden';
       }
-      if (reduced) return;
+      if (reduced) return false;
 
       for (const { frame, img } of photos) {
         if (!near(frame, y)) continue;
@@ -269,6 +278,7 @@ async function build(
           l.m.el.style.transform = t < 1 ? `translate3d(0, ${((1 - t) * 34).toFixed(1)}px, 0)` : '';
         });
       }
+      return moving;
     },
     remove() {
       svg.remove();
@@ -304,10 +314,15 @@ export function startStory(): void {
   let scene: Scene | null = null;
   let built = { width: 0, height: 0, vh: 0, reduced: false };
   let frame = 0;
+  let last = 0;
 
-  const draw = (): void => {
+  const draw = (now: number): void => {
     frame = 0;
-    scene?.render(scrollY);
+    // the first frame after a rest counts as an ordinary one, so nothing starts with a jump
+    const dt = last ? Math.min(50, now - last) : 16;
+    const moving = scene?.render(scrollY, dt) ?? false;
+    last = moving ? now : 0;
+    if (moving) frame = requestAnimationFrame(draw);
     document.documentElement.classList.toggle('scrolled', scrollY > 24);
   };
   let generation = 0;
@@ -333,7 +348,7 @@ export function startStory(): void {
     scene?.remove();
     scene = next;
     story.prepend(next.svg, next.tip);
-    next.render(scrollY);
+    next.render(scrollY, 16);
     performance.measure('story-step', 'story-step-start');
     performance.measure('story-build', 'story-build-start');
     story.classList.add('ready');

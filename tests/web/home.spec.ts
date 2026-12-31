@@ -63,10 +63,23 @@ function geometry(page: Page) {
         keepOut.push(rect(`${id} close-up ${k + 1}`, f)),
       );
     });
-    // the bands between and after the drawings: headings, cards, the search field and the categories
+    // the bands between and after the drawings: cards, the search field and the categories, and the
+    // words of the headings; beside a short heading there is room to play
     story
-      .querySelectorAll('.band h2, .band .s-head p, .band .button, .band a.card, .band .search')
+      .querySelectorAll('.band .button, .band a.card, .band .search')
       .forEach((el) => keepOut.push(rect(`band ${el.textContent?.trim().slice(0, 24)}`, el)));
+    story.querySelectorAll('.band h2, .band .s-head p').forEach((el) => {
+      const words = document.createRange();
+      words.selectNodeContents(el);
+      for (const r of words.getClientRects())
+        keepOut.push({
+          name: `band ${el.textContent?.trim().slice(0, 24)}`,
+          x: r.left - o.left,
+          y: r.top - o.top + 3,
+          w: r.width,
+          h: r.height - 6,
+        });
+    });
     story.classList.remove('measuring');
     const ds = [...story.querySelectorAll('.line path')].map((p) => p.getAttribute('d')!);
     const pieces = ds.map((d) =>
@@ -273,6 +286,49 @@ test.describe('homepage behaviour', () => {
     // it only ever moves forward, and arrives
     steps.slice(1).forEach((v, i) => expect(v).toBeGreaterThanOrEqual(steps[i]! - 0.01));
   });
+
+  for (const width of [320, 390, 768, 1280]) {
+    test(`the line goes around the products and never over them or a word (${width} px)`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width < 700 ? 720 : 900 });
+      await open(page);
+      const found = await page.evaluate(() => {
+        const page = document.querySelector('.story')!.getBoundingClientRect();
+        const words = [...document.querySelectorAll('.band .s-head h2, .band .s-head p')].flatMap(
+          (e) => {
+            const range = document.createRange();
+            range.selectNodeContents(e);
+            return [...range.getClientRects()].map((r) => ({ r, by: 4, what: e.textContent }));
+          },
+        );
+        const cards = [...document.querySelectorAll('.band .grid > *, .band .button')].map((e) => ({
+          r: e.getBoundingClientRect(),
+          by: 2,
+          what: e.textContent,
+        }));
+        const touched = new Set<string>();
+        // how much of the line runs level between the products, which a straight line never does
+        let level = 0;
+        for (const p of document.querySelectorAll<SVGPathElement>('.line path')) {
+          const total = p.getTotalLength();
+          let last = p.getPointAtLength(0);
+          for (let s = 4; s <= total; s += 4) {
+            const q = p.getPointAtLength(s);
+            const [x, y] = [q.x + page.left, q.y + page.top];
+            for (const { r, by, what } of [...words, ...cards])
+              if (x > r.left + by && x < r.right - by && y > r.top + by && y < r.bottom - by)
+                touched.add(what!.trim().slice(0, 30));
+            if (Math.abs(q.x - last.x) > 3.9) level += 4;
+            last = q;
+          }
+        }
+        return { touched: [...touched], level };
+      });
+      expect(found.touched).toEqual([]);
+      expect(found.level).toBeGreaterThan(width);
+    });
+  }
 
   test('redraws the line after a resize without a long pause', async ({ page }) => {
     await open(page);

@@ -13,11 +13,18 @@ import {
   type ChapterLayout,
   type ConnectorStyle,
   type DrawingId,
+  type GroupLayout,
   type PieceState,
+  type Polyline,
+  type ScrollMap,
+  type StoryLayout,
+  type Trick,
 } from '@crochet-simple/artwork';
 
 const NS = 'http://www.w3.org/2000/svg';
 const STYLES: readonly ConnectorStyle[] = ['sweep', 'loop', 'chain'];
+// what the line does before each group of products, in the order of the page
+const PLAY: readonly Trick[] = ['hops', 'heart', 'bow', 'ball', 'loops', 'wiggle'];
 // only the drawings the page shows are sent to the browser
 const DRAWINGS = new Map([pandaDrawing, daisyDrawing, hatDrawing].map((d) => [d.id, d]));
 // how long the line takes to catch up with the page, in ms
@@ -70,6 +77,12 @@ async function build(
     return { x: r.left - origin.left, y: r.top - origin.top, width: r.width, height: r.height };
   };
   const phone = origin.width < 900;
+  // where the words of a heading end, not its box, which is as wide as the page
+  const textRight = (el: Element): number => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().right - origin.left;
+  };
 
   const heroFigure = story.querySelector<HTMLElement>('.hero-photo')!;
   const hero = box(heroFigure);
@@ -90,11 +103,37 @@ async function build(
     if (!first || !last) return undefined;
     return { ...first, y: first.y - 8, height: last.y + last.height - first.y + 8 };
   };
+  let played = 0;
+  const groupsAfter = (ch: Element): GroupLayout[] => {
+    const groups: GroupLayout[] = [];
+    for (let el = ch.nextElementSibling; el?.matches('.band'); el = el.nextElementSibling) {
+      const inner = el.querySelector('.inner') ?? el;
+      const whole = box(inner);
+      const pad = parseFloat(getComputedStyle(inner).paddingLeft);
+      const cards = [...inner.querySelectorAll('.grid > *')].map(box);
+      const said = [...inner.querySelectorAll('.s-head h2, .s-head p')];
+      const words = said.map(box);
+      const x = Math.min(...words.map((b) => b.x));
+      const y = Math.min(...words.map((b) => b.y));
+      const right = Math.max(...said.map(textRight));
+      groups.push({
+        cards,
+        area: { ...whole, x: whole.x + pad, width: whole.width - pad * 2 },
+        head: { x, y, width: right - x, height: Math.max(...words.map((b) => b.y + b.height)) - y },
+        blocks: [...inner.querySelectorAll('.s-head .button, form.search, .filters')]
+          .map(box)
+          .filter((b) => b.height > 0),
+        trick: PLAY[played++ % PLAY.length]!,
+      });
+    }
+    return groups;
+  };
   const chapters: ChapterLayout[] = chapterEls.map((ch, i) => {
     const art = box(ch.querySelector('.art')!);
     const photo = box(ch.querySelector('.photo')!);
     const cx = art.x + art.width / 2;
     const after = cardsAfter(ch);
+    const groups = groupsAfter(ch);
     // beside the photo: wrap the side facing the drawing; stacked (phone): alternate
     const wrapSide =
       cx < photo.x ? 'left' : cx > photo.x + photo.width ? 'right' : i % 2 ? 'right' : 'left';
@@ -107,6 +146,7 @@ async function build(
       connector: STYLES[i]!,
       details: [...ch.querySelectorAll('.float')].map(box),
       ...(after ? { after } : {}),
+      ...(groups.length ? { groups } : {}),
     };
   });
   const knot = box(story.querySelector('.knot')!);
@@ -159,7 +199,7 @@ async function build(
   });
   story.classList.remove('measuring');
 
-  const route = buildRoute({
+  const layout: StoryLayout = {
     photoFirst: phone,
     ...(phone ? {} : { photoReach: vh * 0.08 }),
     width: origin.width,
@@ -176,17 +216,29 @@ async function build(
     decorationSize: phone ? 64 : 104,
     edgeMargin: phone ? 8 : 24,
     laneGap: phone ? 14 : 34,
+    trickSize: phone ? 60 : 132,
+    viewport: vh,
     startClear: cue,
-  });
-  if (!(await step(stale))) return null;
-  const poly = flatten(route.commands);
-  if (!(await step(stale))) return null;
-  const map = buildScrollMap(poly, route, {
-    ...DEFAULT_POLICY,
-    viewportHeight: vh,
-    topInset: 0,
-    storyTop: pageTop,
-  });
+  };
+  const policy = { ...DEFAULT_POLICY, viewportHeight: vh, topInset: 0, storyTop: pageTop };
+  // on a screen too small to play on, the line runs straight down beside the products
+  const plain = { ...layout, chapters: chapters.map(({ groups: _, ...c }) => c) };
+  let poly: Polyline | undefined;
+  let map: ScrollMap | undefined;
+  for (const wanted of [layout, plain]) {
+    if (!(await step(stale))) return null;
+    try {
+      const route = buildRoute(wanted);
+      const line = flatten(route.commands);
+      if (!(await step(stale))) return null;
+      map = buildScrollMap(line, route, policy);
+      poly = line;
+      break;
+    } catch (e) {
+      if (wanted === plain) throw e;
+    }
+  }
+  if (!poly || !map) return null;
 
   if (!(await step(stale))) return null;
   const pieces = splitIntoPieces(poly);

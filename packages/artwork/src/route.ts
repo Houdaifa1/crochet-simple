@@ -3,6 +3,7 @@ import { PathBuilder, RouteInvariantError, type PathCommand } from './commands.t
 import { curveTo, drawConnector, type ConnectorStyle, type XBounds } from './connectors.ts';
 import { boxBottom, boxCenter, boxRight, type Box, type Point } from './geometry.ts';
 import { placeDrawing, type PlacedDrawing } from './placement.ts';
+import { playAcross, snakeAround, snakeKind, type GroupLayout, type Side } from './snake.ts';
 
 export interface ChapterLayout {
   readonly id: DrawingId;
@@ -15,6 +16,8 @@ export interface ChapterLayout {
   readonly text?: Box;
   // what follows this chapter on the page (the pattern cards); the yarn runs down beside it
   readonly after?: Box;
+  // the same, group by group: the line plays its way from one to the next and snakes between the cards
+  readonly groups?: readonly GroupLayout[];
 }
 
 export interface StoryLayout {
@@ -33,11 +36,14 @@ export interface StoryLayout {
   readonly edgeMargin: number;
   // how far beside the cards the yarn runs
   readonly laneGap?: number;
+  // how tall a trick between two groups may be, and the height of the screen
+  readonly trickSize?: number;
+  readonly viewport?: number;
   // text just below where the yarn starts (the scroll cue); the yarn drops past it first
   readonly startClear?: Box;
 }
 
-export type SegmentKind = 'connector' | 'drawing' | 'wrap' | 'lane' | 'tail';
+export type SegmentKind = 'connector' | 'drawing' | 'wrap' | 'lane' | 'play' | 'snake' | 'tail';
 
 export interface RouteSegment {
   readonly kind: SegmentKind;
@@ -201,9 +207,78 @@ export function buildRoute(layout: StoryLayout): Route {
     direction = DOWN;
   };
 
+  // across to the far side with a trick, back between the cards, and so on from group to group; ends on
+  // the side where the next photo or drawing waits
+  let around = 0;
+  const groups = (chapter: ChapterLayout, k: number): void => {
+    const list = chapter.groups ?? [];
+    const next = layout.chapters[k + 1];
+    const home: Side = (
+      layout.photoFirst ? next?.wrapSide === 'left' : ink.current.x < layout.width / 2
+    )
+      ? 'left'
+      : 'right';
+    const areas = list.map((g) => g.area);
+    const gap = layout.laneGap ?? layout.photoGap;
+    const lanes = {
+      left: Math.max(bounds.minX, Math.min(...areas.map((b) => b.x)) - gap),
+      right: Math.min(bounds.maxX, Math.max(...areas.map(boxRight)) + gap),
+    };
+    const before: Box[] = [chapter.art, chapter.photo, ...(chapter.details ?? [])];
+    if (chapter.text) before.push(chapter.text);
+    let side = home;
+    list.forEach((group, i) => {
+      const all = [group.head, ...group.cards, ...group.blocks];
+      const end = Math.max(...all.map(boxBottom));
+      const kind = snakeKind(group.cards, layout.viewport ?? Infinity);
+      const finish = next && i === list.length - 1 ? home : null;
+      // nothing to go around, and already on the side where the next photo or drawing waits
+      if (!kind && side === finish) {
+        mark('lane', chapter.id, () => {
+          const y = Math.max(group.head.y, ink.current.y + LANE_TURN);
+          curveTo(ink, { x: lanes[side], y }, direction, DOWN, bounds);
+          if (end > y) ink.lineTo({ x: lanes[side], y: end });
+          direction = DOWN;
+        });
+        before.push(...all);
+        return;
+      }
+      side = side === 'left' ? 'right' : 'left';
+      mark('play', chapter.id, () => {
+        playAcross(ink, direction, group, before, side, lanes, bounds, layout.trickSize ?? 120);
+        direction = DOWN;
+      });
+      if (kind) {
+        // what stands right under the cards, or the next heading
+        const under = [
+          ...group.blocks.filter((b) => b.y >= Math.max(...group.cards.map(boxBottom)) - 1),
+          ...(list[i + 1] ? [list[i + 1]!.head] : []),
+        ];
+        const below = under.length ? Math.min(...under.map((b) => b.y)) : end + 60;
+        mark('snake', chapter.id, () => {
+          const done = snakeAround(ink, kind, group, below, side, lanes, {
+            // a button under the cards is passed on the outside
+            finish:
+              finish ??
+              (kind === 'slalom' && below < end ? (side === 'left' ? 'right' : 'left') : null),
+            turned: around++ % 2 === 1,
+          });
+          side = done.side;
+          direction = done.direction;
+        });
+      }
+      if (end > ink.current.y + 0.5)
+        mark('lane', chapter.id, () => ink.lineTo({ x: ink.current.x, y: end }));
+      // the bend under the cards needs its place too
+      const bend = kind === 'slalom' ? 46 : kind ? 32 : 0;
+      before.push(...all, ...group.cards.map((b) => ({ ...b, height: b.height + bend })));
+    });
+  };
+
   // down beside the cards, on the side where the next photo or drawing waits
   const lane = (chapter: ChapterLayout, k: number): void => {
     const { after } = chapter;
+    if (chapter.groups?.length) return groups(chapter, k);
     if (!after) return;
     const gap = layout.laneGap ?? layout.photoGap;
     const next = layout.chapters[k + 1];

@@ -545,7 +545,8 @@ const floatSizes = '(min-width: 900px) 160px, 96px';
   .band {
     position: relative;
     z-index: 4;
-    padding-top: 48px;
+    /* room above the heading for what the line does on its way */
+    padding-top: 112px;
   }
   .inner {
     max-width: 1320px;
@@ -618,10 +619,7 @@ const floatSizes = '(min-width: 900px) 160px, 96px';
       flex-direction: column;
     }
     .beside {
-      padding-top: 84px;
-    }
-    .buy {
-      padding-top: 64px;
+      padding-top: 96px;
     }
     .three {
       grid-template-columns: minmax(0, 1fr);
@@ -750,7 +748,7 @@ const floatSizes = '(min-width: 900px) 160px, 96px';
       padding-top: 104px;
     }
     .beside {
-      padding-top: 96px;
+      padding-top: 112px;
     }
     .three {
       grid-template-columns: repeat(3, minmax(0, 1fr));

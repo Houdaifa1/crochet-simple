@@ -4,6 +4,8 @@ export * from './catalog.ts';
 export * from './placement.ts';
 export * from './polyline.ts';
 export * from './connectors.ts';
+export * from './play.ts';
+export * from './snake.ts';
 export * from './route.ts';
 export * from './scroll-map.ts';
 export * from './invariants.ts';

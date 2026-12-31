@@ -12,7 +12,11 @@ export function assertSingleLinePathData(d: string, label = 'path'): void {
 }
 
 export function assertRouteStructure(route: Route): void {
-  const lanes = new Set(route.segments.filter((s) => s.kind === 'lane').map((s) => s.chapter));
+  // from group to group the line plays, snakes and runs on; together that is one way down the page
+  const kinds = route.segments.map((s) =>
+    s.kind === 'play' || s.kind === 'snake' ? 'lane' : s.kind,
+  );
+  const lanes = new Set(route.segments.filter((_, i) => kinds[i] === 'lane').map((s) => s.chapter));
   const expected = [
     ...route.placements.flatMap(({ id }) => [
       ...(route.photoFirst
@@ -22,7 +26,9 @@ export function assertRouteStructure(route: Route): void {
     ]),
     'tail:',
   ];
-  const actual = route.segments.map((s) => `${s.kind}:${s.chapter ?? ''}`);
+  const actual = route.segments
+    .map((s, i) => `${kinds[i]}:${s.chapter ?? ''}`)
+    .filter((s, i, all) => !(s.startsWith('lane:') && s === all[i - 1]));
   if (actual.join('|') !== expected.join('|')) {
     throw new RouteInvariantError(`Route order mismatch: ${actual.join(' → ')}`);
   }

@@ -10,6 +10,9 @@ export interface ScrollPolicy {
   readonly marginBottom: number;
   readonly travelAnchor: number;
   readonly entryAnchor: number;
+  // where the line is on the screen when it ends a trick, and when it leaves a group of products
+  readonly playAnchor: number;
+  readonly snakeAnchor: number;
   readonly drawingSpan: number;
   // line px per scroll px
   readonly maxDrawRate: number;
@@ -21,6 +24,8 @@ export const DEFAULT_POLICY: Omit<ScrollPolicy, 'viewportHeight' | 'topInset' | 
   marginBottom: 32,
   travelAnchor: 0.58,
   entryAnchor: 0.72,
+  playAnchor: 0.52,
+  snakeAnchor: 0.62,
   drawingSpan: 0.9,
   maxDrawRate: 48,
 };
@@ -112,6 +117,10 @@ export function buildScrollMap(poly: Polyline, route: Route, policy: ScrollPolic
         for (let i = next.a; i <= next.b; i++) lowest = Math.max(lowest, ys[i] as number);
         desired = Math.min(desired, lowest + entersOffset);
       }
+    } else if (segment.kind === 'play') {
+      desired = anchorScroll(b, policy.playAnchor);
+    } else if (segment.kind === 'snake') {
+      desired = anchorScroll(b, policy.snakeAnchor);
     } else {
       desired = anchorScroll(b, policy.travelAnchor);
     }

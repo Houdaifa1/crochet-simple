@@ -93,6 +93,8 @@ Until "Show in Google" is switched on in Site settings, every page says `noindex
 4. **release**: puts it online, waits until the new version answers, opens the live pages, and
    goes back to the previous version when something is wrong. Content published from the admin
    meanwhile is built in first.
+   Then it tells Bing and the other IndexNow engines which pages are new or changed. Google reads
+   the sitemap by itself.
 
 A newer push calls off the checks of the one before it, never a release. **Run workflow** on
 GitHub's Actions page puts the newest code and content online again. Twice a week the live site is

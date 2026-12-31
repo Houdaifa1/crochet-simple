@@ -202,6 +202,10 @@ jobs:
         run: pnpm build && pnpm check:site
         env:
           SITE_URL: ${{ steps.again.outputs.site_url }}
+      # what is online now, to know afterwards which pages the release changed
+      - run: node scripts/tell-search.mts --before "$RUNNER_TEMP/pages.json" "$SITE_URL"
+        env:
+          SITE_URL: ${{ needs.site.outputs.site_url }}
       # every address of the site, so none is detached by the deploy
       - id: deploy
         run: pnpm --filter @crochet-simple/web exec wrangler deploy $DOMAINS
@@ -210,6 +214,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - run: node scripts/check-site.mts --live "$SITE_URL" --commit "$GITHUB_SHA"
+        env:
+          SITE_URL: ${{ steps.again.outputs.site_url || needs.site.outputs.site_url }}
+      # Bing and others hear about new and changed pages at once; Google reads the sitemap
+      - run: node scripts/tell-search.mts --after "$RUNNER_TEMP/pages.json" "$SITE_URL"
         env:
           SITE_URL: ${{ steps.again.outputs.site_url || needs.site.outputs.site_url }}
       - if: failure() && steps.deploy.outcome == 'success'

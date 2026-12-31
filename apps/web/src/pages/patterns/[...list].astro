@@ -215,9 +215,6 @@ const jsonLd = site
         <p class="nothing" hidden>
           Nothing with that name yet. Try a shorter word, or pick a category above.
         </p>
-        <button class="button show-more" type="button" hidden={page === pages}>
-          Show more patterns
-        </button>
         <Pager base={base} current={page} total={pages} anchor="patterns" />
       </>
     )}
@@ -308,17 +305,7 @@ const jsonLd = site
     padding: 30px 0;
     font: 400 24px/1.25 var(--serif);
   }
-  .show-more {
-    display: flex;
-    margin: 26px auto 0;
-    cursor: pointer;
-  }
-  /* the button above brings the next patterns; the numbered pages stay for readers without scripts
-     and for search engines */
-  :global(html.js) .section :global(.pager) {
-    display: none;
-  }
-  :global(html:not(.js)) :is(.flags, .show-more) {
+  :global(html:not(.js)) .flags {
     display: none;
   }
   .guide {

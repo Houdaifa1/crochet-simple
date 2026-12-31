@@ -12,6 +12,7 @@ import {
 } from '../lib/catalog';
 import { asked, find } from '../lib/find';
 import { escape, freeLink, heading as headingHtml } from '../lib/heading';
+import { pageNumbers } from '../lib/pages';
 
 type Flag = 'free' | 'easy' | 'etsy';
 const EASY = new Set(['Easy', 'Beginner']);
@@ -23,9 +24,8 @@ export function startPatterns(): void {
   const grid = document.querySelector<HTMLElement>('.grid.catalog');
   const input = document.querySelector<HTMLInputElement>('#q');
   const count = document.querySelector<HTMLElement>('.count');
-  const more = document.querySelector<HTMLButtonElement>('.show-more');
   const none = document.querySelector<HTMLElement>('.nothing');
-  if (!filters || !grid || !input || !count || !more || !none) return;
+  if (!filters || !grid || !input || !count || !none) return;
   const chips = filters.querySelector<HTMLElement>('.chips')!;
   const flagButtons = [...document.querySelectorAll<HTMLButtonElement>('.flags button')];
   const pageSize = Number(grid.dataset['size']);
@@ -42,9 +42,8 @@ export function startPatterns(): void {
   let path = location.pathname;
   let flags = new Set<Flag>();
   let query = '';
-  let shown = pageSize;
-  // a numbered page starts further down the same list
-  let from = (Number(grid.dataset['page']) - 1) * pageSize;
+  // the open page of a search or a filter; a whole list has an address for each of its pages
+  let at = 1;
   // the page as it was sent, shown again whenever nothing narrows it
   let sent = [...grid.children];
   let sentPath = location.pathname;
@@ -117,32 +116,71 @@ export function startPatterns(): void {
   const say = (text: string) => {
     if (count.textContent !== text) count.textContent = text;
   };
-  const pager = () => document.querySelector<HTMLElement>('.pager');
+  // the page numbers the page was sent with, and the ones made here for a search or a filter
+  const pager = () => document.querySelector<HTMLElement>('.pager:not([data-found])');
+  const link = (n: number, text: string, rel?: string) => {
+    const a = document.createElement('a');
+    a.href = address(n);
+    a.dataset['to'] = String(n);
+    a.textContent = text;
+    if (rel) ((a.rel = rel), (a.className = 'step'));
+    else a.setAttribute('aria-label', `Page ${n}`);
+    if (!rel && n === at) a.setAttribute('aria-current', 'page');
+    return a;
+  };
+  const number = (total: number) => {
+    document.querySelector('.pager[data-found]')?.remove();
+    const own = pager();
+    if (own) own.hidden = total > 0;
+    if (total < 2) return;
+    const nav = document.createElement('nav');
+    nav.className = 'pager';
+    nav.dataset['found'] = '';
+    nav.setAttribute('aria-label', 'Pages');
+    const row = document.createElement('span');
+    row.className = 'numbers';
+    for (const n of pageNumbers(at, total)) {
+      if (n) row.append(link(n, String(n)));
+      else {
+        const gap = document.createElement('span');
+        gap.className = 'gap';
+        gap.setAttribute('aria-hidden', 'true');
+        gap.textContent = '…';
+        row.append(gap);
+      }
+    }
+    if (at > 1) nav.append(link(at - 1, 'Previous', 'prev'));
+    nav.append(row);
+    if (at < total) nav.append(link(at + 1, 'Next', 'next'));
+    none.after(nav);
+  };
 
   // puts the patterns on the page; false when the file with all of them is not here yet
   const draw = (): boolean => {
     offer();
     const plain = !narrowed();
-    const page = sentPath === path && shown === pageSize;
-    if (plain && page) {
+    if (plain && sentPath === path) {
       grid.classList.remove('searching');
       grid.replaceChildren(...sent);
       none.hidden = true;
       say(count.dataset['all'] ?? '');
-      more.hidden = !pager()?.querySelector('[rel="next"]');
+      number(0);
       document.dispatchEvent(new Event('patterns:swap'));
       return true;
     }
     const c = catalogNow();
     if (!c) return false;
     const found = chosen(listed(c));
-    const start = plain ? from : 0;
-    const see = found.slice(start, start + shown).map(card);
+    const total = Math.ceil(found.length / pageSize);
+    // an old address can ask for a page that is no longer there
+    at = plain ? 1 : Math.min(at, Math.max(1, total));
+    const see = found.slice((at - 1) * pageSize, at * pageSize).map(card);
     const nodes: Element[] = see.filter((a) => a !== null);
     grid.classList.toggle('searching', !plain);
     if (plain && ad && nodes.length > 4) nodes.splice(4, 0, ad);
     grid.replaceChildren(...nodes);
-    more.hidden = start + shown >= found.length;
+    // a whole list gets its own numbers a moment later, with the rest of its page
+    number(plain ? 0 : Math.max(1, total));
     none.hidden = found.length > 0;
     const q = query.trim();
     say(amount(found.length) + (q ? ` for “${q}”` : ''));
@@ -168,11 +206,12 @@ export function startPatterns(): void {
   };
 
   // the address keeps what was searched and filtered, so it can be shared and found again with Back
-  const address = () => {
+  const address = (page = at) => {
     const params = new URLSearchParams();
     if (query.trim()) params.set('q', query.trim());
     const own = [...flags].filter((f) => !(list === 'free' && f === 'free'));
     if (own.length) params.set('show', own.join(' '));
+    if (page > 1 && narrowed()) params.set('page', String(page));
     return path + (params.size ? `?${params}` : '');
   };
   const press = () =>
@@ -182,6 +221,7 @@ export function startPatterns(): void {
   const read = () => {
     const params = new URLSearchParams(location.search);
     query = params.get('q') ?? '';
+    at = Math.max(1, Math.floor(Number(params.get('page'))) || 1);
     input.value = query;
     flags = new Set(
       (params.get('show') ?? '')
@@ -254,8 +294,8 @@ export function startPatterns(): void {
     doc.head
       .querySelectorAll(ld)
       .forEach((s) => document.head.append(document.importNode(s, true)));
-    swap(doc, '.pager', (el) => more.after(el));
-    swap(doc, '.guide', (el) => (pager() ?? more).after(el));
+    swap(doc, '.pager:not([data-found])', (el) => none.after(el));
+    swap(doc, '.guide', (el) => (pager() ?? none).after(el));
     // the patterns this page was sent with are what it shows when nothing narrows it
     const patterns = document.importNode(doc.querySelector('.grid.catalog')!, true);
     patterns.querySelectorAll<HTMLAnchorElement>('a.card').forEach((a) => {
@@ -286,8 +326,7 @@ export function startPatterns(): void {
     const enter = () => {
       list = next;
       path = to;
-      from = 0;
-      shown = pageSize;
+      at = 1;
       if (push) history.pushState(null, '', to);
     };
     let c = catalogNow();
@@ -351,7 +390,7 @@ export function startPatterns(): void {
       turn++;
       query = '';
       input.value = '';
-      shown = pageSize;
+      at = 1;
       history.replaceState(history.state, '', address());
       show();
     },
@@ -384,10 +423,10 @@ export function startPatterns(): void {
     }
   });
 
-  // ---- searching, filtering and showing more
+  // ---- searching, filtering and turning the page
   input.addEventListener('input', () => {
     query = input.value;
-    shown = pageSize;
+    at = 1;
     history.replaceState(history.state, '', address());
     show();
   });
@@ -414,32 +453,39 @@ export function startPatterns(): void {
         if (flag === 'free') flags.delete('etsy');
         if (flag === 'etsy') flags.delete('free');
       }
-      shown = pageSize;
+      at = 1;
       press();
       history.replaceState(history.state, '', address());
       show();
     });
-  more.addEventListener('click', () => {
-    shown += pageSize;
-    show();
+  // a page of a search or a filter opens in place, at the start of the list, and Back returns to the last
+  document.addEventListener('click', (e) => {
+    const a = (e.target as Element).closest<HTMLAnchorElement>('.pager[data-found] a');
+    if (!a || !plainClick(e)) return;
+    e.preventDefault();
+    at = Number(a.dataset['to']);
+    history.pushState(null, '', address());
+    void show().then(() => {
+      filters.scrollIntoView({ block: 'start', behavior: 'instant' });
+      grid.querySelector<HTMLElement>('a.card')?.focus({ preventScroll: true });
+    });
   });
 
-  // ---- coming back to the list finds it as it was left, with everything that had been shown
+  // ---- coming back to a search or a filter finds it as it was left
   const PLACE = 'patterns-place';
   addEventListener('pagehide', () => {
     try {
-      sessionStorage.setItem(PLACE, JSON.stringify({ url: address(), shown, y: scrollY }));
+      sessionStorage.setItem(PLACE, JSON.stringify({ url: address(), y: scrollY }));
     } catch {}
   });
   read();
-  let place: { url: string; shown: number; y: number } | null = null;
+  let place: { url: string; y: number } | null = null;
   try {
     place = JSON.parse(sessionStorage.getItem(PLACE) ?? 'null');
   } catch {}
   const [nav] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
   const back = nav?.type === 'back_forward' || document.documentElement.dataset['back'] === '';
-  if (back && place && place.url === address() && place.shown > pageSize) {
-    shown = place.shown;
+  if (back && place && place.url === address() && narrowed()) {
     const { y } = place;
     void show().then(() => scrollTo({ top: y, behavior: 'instant' }));
   } else if (narrowed() || query.trim()) void show();

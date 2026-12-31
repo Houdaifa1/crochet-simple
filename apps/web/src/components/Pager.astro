@@ -1,4 +1,6 @@
 ---
+import { pageNumbers } from '../lib/pages';
+
 interface Props {
   base: string;
   current: number;
@@ -17,16 +19,24 @@ const href = (n: number) => `${n === 1 ? base : `${base}page/${n}/`}${anchor ? `
         Previous
       </a>
     )}
-    {Array.from({ length: total }, (_, i) => i + 1).map((n) => (
-      <a
-        href={href(n)}
-        aria-current={n === current ? 'page' : undefined}
-        aria-label={`Page ${n}`}
-        data-ahead
-      >
-        {n}
-      </a>
-    ))}
+    <span class="numbers">
+      {pageNumbers(current, total).map((n) =>
+        n === 0 ? (
+          <span class="gap" aria-hidden="true">
+            …
+          </span>
+        ) : (
+          <a
+            href={href(n)}
+            aria-current={n === current ? 'page' : undefined}
+            aria-label={`Page ${n}`}
+            data-ahead
+          >
+            {n}
+          </a>
+        ),
+      )}
+    </span>
     {current < total && (
       <a class="step" href={href(current + 1)} rel="next" data-ahead>
         Next
@@ -35,28 +45,58 @@ const href = (n: number) => `${n === 1 ? base : `${base}page/${n}/`}${anchor ? `
   </nav>
 )}
 
-<style>
+<style is:global>
+  /* the pattern list builds the same row for a search or a filter, so these rules are not scoped */
   .pager {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-    margin: 48px 0 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 40px 0 0;
   }
-  a {
+  .pager[hidden] {
+    display: none;
+  }
+  .pager .numbers {
+    display: flex;
+    grid-column: 1 / -1;
+    justify-content: center;
+    gap: 6px;
+  }
+  .pager [rel='prev'],
+  .pager [rel='next'] {
+    grid-row: 2;
+  }
+  .pager [rel='next'] {
+    grid-column: 2;
+  }
+  /* on the first and the last page the only step takes the whole row */
+  .pager .numbers:first-child + .step,
+  .pager .step:first-child:nth-last-child(2) {
+    grid-column: 1 / -1;
+  }
+  .pager a,
+  .pager .gap {
     display: grid;
     place-items: center;
     min-width: 46px;
     height: 46px;
-    padding: 0 14px;
-    border-radius: 3px;
     font-weight: 600;
-    text-decoration: none;
-    box-shadow: inset 0 0 0 1px rgb(42 41 37 / 0.14);
   }
-  a[aria-current='page'] {
-    background: var(--ink);
-    color: #fff;
-    box-shadow: none;
+  .pager .gap {
+    min-width: 22px;
+  }
+  .pager a {
+    padding: 0 6px;
+    text-decoration: none;
+  }
+  @media (min-width: 600px) {
+    .pager {
+      display: flex;
+      justify-content: center;
+      margin-top: 48px;
+    }
+    .pager .step {
+      padding: 0 18px;
+    }
   }
 </style>

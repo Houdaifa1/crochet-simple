@@ -722,37 +722,77 @@ test.describe('patterns', () => {
     await expect(button).toHaveCSS('color', 'rgb(255, 255, 255)');
   });
 
-  test('lists six at first, the rest with one tap, and numbered pages for search engines', async ({
+  for (const width of [360, 1280]) {
+    test(`shows page numbers under the list, not a button for more (${width} px)`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await visit(page, '/patterns/');
+      await expect(page.locator('.grid .card')).toHaveCount(6);
+      await expect(page.getByRole('button', { name: /(show|see) more/i })).toHaveCount(0);
+      const pages = page.getByRole('navigation', { name: 'Pages' });
+      await expect(pages).toBeVisible();
+      await expect(pages.locator('[aria-current=page]')).toHaveText('1');
+      await expect(pages.getByRole('link', { name: 'Previous' })).toHaveCount(0);
+      for (const a of await pages.getByRole('link').all()) {
+        const box = (await a.boundingBox())!;
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(16);
+        expect(box.x + box.width).toBeLessThanOrEqual(width - 16);
+      }
+      await pages.getByRole('link', { name: 'Page 2' }).click();
+      await expect(page).toHaveURL(/\/patterns\/page\/2\/$/);
+      await expect(page.locator('.grid .card')).toHaveCount(1);
+      await expect(pages.locator('[aria-current=page]')).toHaveText('2');
+      await expect(pages.getByRole('link', { name: 'Next' })).toHaveCount(0);
+      await pages.getByRole('link', { name: 'Previous' }).click();
+      await expect(page).toHaveURL(/\/patterns\/$/);
+      await expect(page.locator('.grid .card')).toHaveCount(6);
+    });
+  }
+
+  test('a filter with many patterns has page numbers too, and Back goes one page back', async ({
     page,
   }) => {
+    // the test site has four free patterns; five more make a second page
+    await page.route('**/patterns/all.json', async (route) => {
+      const file = await (await route.fetch()).json();
+      const free = file.patterns.find((p: { f?: 1 }) => p.f);
+      const more = [1, 2, 3, 4, 5].map((n) => ({ ...free, s: `copy-${n}`, t: `Copy ${n}` }));
+      await route.fulfill({ json: { ...file, patterns: [...file.patterns, ...more] } });
+    });
     await visit(page, '/patterns/');
-    await expect(page.locator('.grid .card')).toHaveCount(6);
-    await expect(page.locator('.pager a[aria-current=page]')).toHaveText('1');
-    await expect(page.locator('.pager a[rel="next"]')).toHaveAttribute(
+    const cards = page.locator('.grid .card');
+    const pages = page.getByRole('navigation', { name: 'Pages' });
+    await page.getByRole('button', { name: 'Free PDF' }).click();
+    await expect(page.locator('.count')).toHaveText('9 patterns');
+    await expect(cards).toHaveCount(6);
+    // one row of numbers, the one of the filter
+    await expect(pages).toHaveCount(1);
+    await expect(pages.getByRole('link')).toHaveText(['1', '2', 'Next']);
+    const first = await cards.first().getAttribute('href');
+    await pages.getByRole('link', { name: 'Next' }).click();
+    await expect(page).toHaveURL(/\?show=free&page=2$/);
+    await expect(cards).toHaveCount(3);
+    await expect(pages.locator('[aria-current=page]')).toHaveText('2');
+    await expect(cards.first()).not.toHaveAttribute('href', first!);
+    // the new page starts at its first patterns
+    expect(await cards.first().evaluate((a) => a.getBoundingClientRect().top)).toBeGreaterThan(0);
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(cards).toHaveCount(3);
+    await page.goBack();
+    await expect(page).toHaveURL(/\?show=free$/);
+    await expect(cards).toHaveCount(6);
+    await expect(cards.first()).toHaveAttribute('href', first!);
+    // without the filter the whole list has its own numbers again
+    await page.getByRole('button', { name: 'Free PDF' }).click();
+    await expect(page).toHaveURL(/\/patterns\/$/);
+    await expect(pages).toHaveCount(1);
+    await expect(pages.getByRole('link', { name: 'Page 2' })).toHaveAttribute(
       'href',
       /^\/patterns\/page\/2\//,
     );
-    await page.getByRole('button', { name: 'Show more patterns' }).click();
-    await expect(page.locator('.grid .card')).toHaveCount(7);
-    await expect(page.getByRole('button', { name: 'Show more patterns' })).toBeHidden();
-    // a card added this way looks and leads like any other
-    const last = page.locator('.grid .card').last();
-    await expect(last).toHaveAttribute('href', /^\/patterns\/[a-z-]+\/$/);
-    await last.scrollIntoViewIfNeeded();
-    await expect
-      .poll(() => last.locator('img').evaluate((i) => (i as HTMLImageElement).naturalWidth))
-      .toBeGreaterThan(0);
-    // Back from the pattern finds all of them again, at the same spot
-    const y = await page.evaluate(() => Math.round(scrollY));
-    await last.click();
-    await expect(page.locator('h1')).not.toHaveText('Crochet patterns');
-    await page.goBack();
-    await expect(page.locator('.grid .card')).toHaveCount(7);
-    await expect
-      .poll(() => page.evaluate((was) => Math.abs(scrollY - was), y))
-      .toBeLessThanOrEqual(2);
-    await visit(page, '/patterns/page/2/');
-    await expect(page.locator('.grid .card')).toHaveCount(1);
   });
 
   for (const width of [375, 1280]) {

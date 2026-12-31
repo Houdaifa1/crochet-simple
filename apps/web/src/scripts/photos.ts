@@ -70,7 +70,7 @@ export function loadPhotosAhead(): void {
   };
   if (document.readyState === 'complete') idle(start, 1200);
   else addEventListener('load', () => idle(start, 1200), { once: true });
-  // patterns brought in by a category, a search or "show more" are looked after the same way
+  // patterns brought in by a category, a search or a page number are looked after the same way
   document.addEventListener('patterns:swap', start);
   addEventListener('scrollend', plan, { passive: true });
   document.addEventListener('visibilitychange', plan);
